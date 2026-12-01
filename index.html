@@ -447,6 +447,7 @@ html.fsl,html.fsl body{overflow:hidden}
 .vback .vtools[hidden]{display:none}
 #vb-mute[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--panel)}
 #vb-exp{flex:0 0 auto;font-size:12px!important;padding:8px 10px!important}#vb-exp[hidden]{display:none}
+#sync-btn.on{border-color:var(--ok,#3c9);color:var(--ok,#3c9)}#sync-btn.err{border-color:var(--hot,#f43);color:var(--hot,#f43)}
 #vb-paste.undo{background:var(--ink);border-color:var(--ink);color:var(--panel)}
 #vb-clr.arm{background:var(--led);border-color:var(--led);color:#fff}
 /* générateur (et chant) repliés derrière un petit bouton en bas de chaque instrument */
@@ -539,6 +540,7 @@ html.fsl,html.fsl body{overflow:hidden}
       <button class="btn" id="rew" title="Revenir au premier pas">⏮ Début</button>
       <button class="btn" id="mode-btn" title="Changer de version (Rookie / Pro)">Pro</button>
       <button class="btn" id="clr-all" title="Vider toutes les pistes (basses, synthés, guitare, rythmes)">🗑 Tout effacer</button>
+      <button class="btn" id="sync-btn" type="button" title="Synchroniser automatiquement avec Saint Teh Studio sur le PC">☁ PC</button>
       <button class="btn primary" id="upd-top" hidden>Mettre à jour</button>
       <span id="astate" class="lbl" role="status" data-ok>Audio en attente</span>
       <div class="bpmed" id="bpm-ed" hidden>
@@ -1471,7 +1473,7 @@ var saveT=0;
 function songObj(){var o=null;inMaster(function(){var vs={b:[],y:[]};['b','y'].forEach(function(g){for(var v=0;v<3;v++)vs[g].push(v===VC[g]?null:VS[g][v])});
   o={pat:pat,BL:BL,P:P,wave:wave,gen:genState(),ygen:ygenState(),dgen:dgenState(),D:D,Y:Y,L:L,B:B,vs:vs,vc:VC,G:GT,ggen:ggenState()}});return o}
 function saveNow(){clearTimeout(saveT);saveT=0;if(NET.role==='guest')return; /* on enregistre l'état du master, jamais un cue en préparation */
-  try{localStorage.setItem('acidline16',JSON.stringify(songObj()))}catch(e){}}
+  try{localStorage.setItem('acidline16',JSON.stringify(songObj()))}catch(e){}try{syncKick()}catch(e){}}
 var cueUT=0;
 function save(){netSync();padKick();if(cueAny()){clearTimeout(cueUT);cueUT=setTimeout(cueUI,80)}if(NET.role==='guest')return;clearTimeout(saveT);saveT=setTimeout(saveNow,400)}
 
@@ -3523,7 +3525,7 @@ document.addEventListener('keydown',function(e){
 /* Un appareil « hôte » produit tout le son ; les « invités » lui envoient leurs gestes et reçoivent son état.
    Liaison directe entre navigateurs (WebRTC, bibliothèque PeerJS). Le serveur public de PeerJS ne sert qu'à mettre
    les appareils en relation, et de relais quand la liaison directe est impossible. */
-var BUILD=95; /* numéro de version de l'appli : identique à celui de version.json */
+var BUILD=96; /* numéro de version de l'appli : identique à celui de version.json */
 var PROTO=7,PID='lesaintteh-v1-',ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',CODE_RE=/^[A-Z2-9]{5}$/;
 var PLOC={dtune:1,ddec:1,lvol:1,lstart:1,lrate:1}; /* potards qui reflètent la sélection locale : jamais synchronisés tels quels */
 var peer=null,conns=[],hconn=null,ncode='',lastRx=0,dialAt=0,lastS={},lastP={},syncT=0,gT=0,nfiles={},hostTries=0,wl=null;
@@ -4378,7 +4380,7 @@ function padClean(r,d){
 }
 function padSnap(r){var g=r.charAt(0),d={s:{},p:{}};function f(){cueEach(g,function(k){d.s[k]=copy(SEC[k].get())},function(k){if(!PVOL[k])d.p[k]=Math.round(P[k]*1e4)/1e4})}
   if(g==='d'||g==='g')f();else inState(g,+r.charAt(1),f);return d}
-function padSave(){if(NET.role==='guest')return;try{localStorage.setItem('lst-pads',JSON.stringify(PADS))}catch(e){}}
+function padSave(){if(NET.role==='guest')return;try{localStorage.setItem('lst-pads',JSON.stringify(PADS))}catch(e){}try{syncKick()}catch(e){}}
 function padSet(g,i,d){PADS[g][i]=d;padSave();if(NET.role==='host')netSend({t:'pd',g:g,i:i,d:d});padUI()}
 function padPend(g,i){PADQ[g]=i;clearTimeout(padQT[g]);padQT[g]=setTimeout(function(){PADQ[g]=-1;padUI()},6000)}
 function padLaunch(r,i,seq){
@@ -4835,6 +4837,43 @@ $('vb-exp').onclick=function(){var g=VIEW;if(g!=='b'&&g!=='y')return;var r=vRow(
         notes:tn.notes,son:{sections:c.sec,potards:c.kn},note:'Pas = double-croche. midi 60 = Do central. vel 120 = accent. slide = la note glisse vers la suivante.'};
       fileOut(new Blob([JSON.stringify(j,null,1)],{type:'application/json'}),base+'.json','Le Saint Teh : '+nm)}},
     {t:'Annuler'}])};
+/* ----- SYNCHRO AUTOMATIQUE AVEC SAINT TEH STUDIO (PC) -----
+   Le téléphone dépose ses pads + le morceau (même contenu que « Exporter ») dans Firestore (projet Firebase duo-couleur),
+   dans le document sainteh/st_<CODE>. Studio lit ce document avec le même code. Pas de compte : le code (16 caractères,
+   ~80 bits) sert de clé secrète. Envoi 3 s après la dernière modification, uniquement si quelque chose a changé. */
+var FB={p:'duo-couleur',k:'AIzaSyD-A0dSbAfp74Ma9V2mjJNpiTaixVatykQ'};
+var CLOUD={code:'',t:0,last:'',busy:false,st:'',at:0,err:''};
+try{CLOUD.code=localStorage.getItem('lst-sync')||'';CLOUD.at=+localStorage.getItem('lst-sync-at')||0}catch(e){}
+function syncNewCode(){var A='ABCDEFGHJKMNPQRSTUVWXYZ23456789',c='',r=new Uint32Array(16);try{crypto.getRandomValues(r)}catch(e){for(var i=0;i<16;i++)r[i]=Math.random()*4e9}
+  for(var j=0;j<16;j++)c+=A.charAt(r[j]%A.length);return c}
+function syncShow(c){return c.replace(/(.{4})(?=.)/g,'$1-')}
+function syncUrl(){return 'https://firestore.googleapis.com/v1/projects/'+FB.p+'/databases/(default)/documents/sainteh/st_'+CLOUD.code+'?key='+FB.k}
+function syncPayload(){return JSON.stringify({app:'le-saint-teh',kind:'banque',v:1,build:BUILD,pads:PADS,song:songObj()})}
+function syncKick(){if(!CLOUD.code||NET.role==='guest')return;clearTimeout(CLOUD.t);CLOUD.t=setTimeout(syncPush,3000)}
+function syncUI(){var b=$('sync-btn');if(!b)return;b.classList.toggle('on',!!CLOUD.code&&!CLOUD.err);b.classList.toggle('err',!!CLOUD.err);
+  b.textContent=CLOUD.busy?'☁ …':CLOUD.err?'☁ PC ⚠':CLOUD.code?'☁ PC ✔':'☁ PC'}
+function syncPush(force){clearTimeout(CLOUD.t);if(!CLOUD.code||NET.role==='guest')return;
+  if(CLOUD.busy){CLOUD.t=setTimeout(syncPush,1500);return}
+  var data=syncPayload();if(!force&&data===CLOUD.last)return;
+  if(data.length>950000){CLOUD.err='trop gros';syncUI();kmsg('Synchro PC : trop de données ('+Math.round(data.length/1024)+' Ko, max 930 Ko)');return}
+  var now=new Date().toISOString(),body={fields:{app:{stringValue:'le-saint-teh'},at:{timestampValue:now},data:{stringValue:data}}};
+  CLOUD.busy=true;syncUI();
+  fetch(syncUrl(),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){
+    CLOUD.busy=false;if(!r.ok)throw new Error(r.status===403?'règles':'HTTP '+r.status);
+    CLOUD.last=data;CLOUD.err='';CLOUD.at=Date.now();try{localStorage.setItem('lst-sync-at',CLOUD.at)}catch(e){}syncUI();if(force)kmsg('Synchro PC : envoyé ✔')
+  }).catch(function(e){CLOUD.busy=false;CLOUD.err=(e&&e.message)||'réseau';syncUI();
+    if(force||CLOUD.err==='règles')kmsg(CLOUD.err==='règles'?'Synchro PC refusée : la règle Firebase « sainteh » n\'est pas encore installée':'Synchro PC impossible (pas de réseau ?) : nouvel essai à la prochaine modification')})}
+function syncWhen(){if(!CLOUD.at)return 'jamais';var d=new Date(CLOUD.at);return d.toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})}
+$('sync-btn').onclick=function(){
+  if(!CLOUD.code){bankDlg('☁ Synchro avec le PC','Tes pads, basses, synthés, guitare, rythmes et sons seront envoyés automatiquement sur Internet à chaque modification. Dans Saint Teh Studio sur le PC, tu tapes une seule fois le code affiché ici, et le PC récupère tout tout seul. Les boucles audio du looper ne sont pas envoyées.',[
+    {t:'Activer',primary:true,f:function(){CLOUD.code=syncNewCode();try{localStorage.setItem('lst-sync',CLOUD.code)}catch(e){}CLOUD.last='';syncUI();syncPush(true);setTimeout($('sync-btn').onclick,60)}},{t:'Annuler'}]);return}
+  bankDlg('☁ Synchro avec le PC','Code à taper dans Saint Teh Studio : '+syncShow(CLOUD.code)+'   ·   Dernier envoi : '+syncWhen()+(CLOUD.err?'   ·   ⚠ '+(CLOUD.err==='règles'?'refusé par Firebase (règle « sainteh » à installer)':CLOUD.err):'')+'. Garde ce code pour toi : il donne accès à tes sons.',[
+    {t:'↻ Envoyer maintenant',primary:true,f:function(){syncPush(true)}},
+    {t:'📋 Copier le code',f:function(){try{navigator.clipboard.writeText(syncShow(CLOUD.code)).then(function(){kmsg('Code copié')})}catch(e){}}},
+    {t:'Désactiver',f:function(){clearTimeout(CLOUD.t);CLOUD.code='';CLOUD.err='';CLOUD.last='';try{localStorage.removeItem('lst-sync')}catch(e){}syncUI();kmsg('Synchro PC désactivée (le code n\'est plus utilisé)')}},
+    {t:'Fermer'}])};
+document.addEventListener('visibilitychange',function(){if(document.hidden&&CLOUD.code&&CLOUD.t)syncPush()}); /* on quitte l'appli : on envoie tout de suite ce qui attendait */
+syncUI();if(CLOUD.code)setTimeout(syncKick,1500);
 /* sur chaque tuile : quel pad joue sur chaque ligne (P1…P8), ∅ = pad vide, « libre » = motif modifié qui n'est dans aucun pad */
 function ipadsUI(k){var box=$('it-'+k+'-p');if(!box)return;
   var rows=k==='d'||k==='g'?[k]:ROOKIE?[k+'0']:[k+'0',k+'1',k+'2'],h='';
