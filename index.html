@@ -1294,6 +1294,8 @@ var KN=[
  {id:'adec',label:'Decay ampli',def:.62,fmt:pct},
  {id:'rel',label:'Release',def:.09,fmt:function(v){return Math.round(relTau(v)*3000)+' ms'}},
  {id:'drive',label:'Disto',def:.25,fmt:pct},
+ {id:'pump',label:'Pompe',def:0,fmt:pct}, /* sidechain : la basse est aspirée à chaque kick… */
+ {id:'pumpr',label:'Souffle',def:.45,fmt:function(v){return Math.round((.08+v*.9)*100)+' % du temps'}}, /* …puis revient en soufflant (temps de retour) */
  {id:'bsub',label:'Sub',def:0,fmt:pct},
  {id:'blfor',label:'LFO vitesse',def:.4,fmt:function(v){return ylfoHz(v).toFixed(1)+' Hz'}},
  {id:'blfod',label:'LFO prof.',def:0,fmt:pct},
@@ -1505,7 +1507,7 @@ function mkBV(e){
   o.bfq=ctx.createConstantSource();o.bfq.offset.value=110;o.osc=O(wave);o.osc.frequency.value=0;o.bfq.connect(o.osc.frequency);
   o.f1=ctx.createBiquadFilter();o.f2=ctx.createBiquadFilter();o.f1.type=o.f2.type='lowpass';
   o.vca=G(0);o.pre=G();o.shaper=ctx.createWaveShaper();o.shaper.oversample='2x';o.post=G();o.master=G(0);
-  o.osc.connect(o.f1);o.f1.connect(o.f2);o.f2.connect(o.vca);o.vca.connect(o.pre);o.pre.connect(o.shaper);o.shaper.connect(o.post);o.post.connect(o.master);o.master.connect(e.bbus);
+  o.osc.connect(o.f1);o.f1.connect(o.f2);o.f2.connect(o.vca);o.vca.connect(o.pre);o.pre.connect(o.shaper);o.shaper.connect(o.post);o.pump=G(1);o.post.connect(o.pump);o.pump.connect(o.master);o.master.connect(e.bbus);
   o.bSub=O('sine');o.bSub.frequency.value=0;var bh=G(.5);o.bfq.connect(bh);bh.connect(o.bSub.frequency);o.bsubg=G(0);o.bSub.connect(o.bsubg);o.bsubg.connect(o.f1);
   o.blfo=O();o.blfoF=G(0);o.blfoP=G(0);o.blfo.connect(o.blfoF);o.blfoF.connect(o.f1.detune);o.blfoF.connect(o.f2.detune);o.blfo.connect(o.blfoP);o.blfoP.connect(o.osc.detune);o.blfoP.connect(o.bSub.detune);
   o.bsd=G();o.bsr=G();o.master.connect(o.bsd);o.bsd.connect(e.dly);o.master.connect(o.bsr);o.bsr.connect(e.conv);
@@ -1524,7 +1526,7 @@ function mkYV(e){
   [o.yA,o.yB,o.ySub,o.yC,o.yD,o.yN,o.ylfo].forEach(function(x){x.start()});
   return o;
 }
-function bLoad(o){bfq=o.bfq;osc=o.osc;f1=o.f1;f2=o.f2;vca=o.vca;pre=o.pre;shaper=o.shaper;post=o.post;master=o.master;bSub=o.bSub;bsubg=o.bsubg;blfo=o.blfo;blfoF=o.blfoF;blfoP=o.blfoP;bsd=o.bsd;bsr=o.bsr;
+function bLoad(o){bfq=o.bfq;osc=o.osc;f1=o.f1;f2=o.f2;vca=o.vca;pre=o.pre;shaper=o.shaper;post=o.post;bpump=o.pump;master=o.master;bSub=o.bSub;bsubg=o.bsubg;blfo=o.blfo;blfoF=o.blfoF;blfoP=o.blfoP;bsd=o.bsd;bsr=o.bsr;
   liveB=o.liveB;gateOpen=o.gateOpen;lastD=o.lastD}
 function yLoad(o){yA=o.yA;yB=o.yB;ymx=o.ymx;yf=o.yf;yvca=o.yvca;ygain=o.ygain;ysd=o.ysd;ysr=o.ysr;ypre=o.ypre;yshp=o.yshp;ySub=o.ySub;ysubg=o.ysubg;yC=o.yC;yD=o.yD;ychg=o.ychg;yN=o.yN;ynz=o.ynz;ylfo=o.ylfo;ylfoF=o.ylfoF;ylfoP=o.ylfoP;
   liveY=o.liveY;yGate=o.yGate;lastY=o.lastY}
@@ -1761,6 +1763,8 @@ function step(c,b,t,d){
   inMaster(function(){
     for(var v=0;v<3;v++)vPlay('b',v,function(){schedule(sIdx(BL,b,c),c,t)});
     drums(c,t);
+    /* effet « pompe » (sidechain) : à chaque kick, chaque basse plonge puis remonte ; sans kick, sur chaque temps */
+    if(kickMark||(c%4===0&&!(KLOG.length&&KLOG[KLOG.length-1]>t-2.2)))for(var pv=0;pv<3;pv++)vPlay('b',pv,function(){bPumpAt(t,d)});
     for(v=0;v<3;v++)vPlay('y',v,function(){ysched(sIdx(Y.len,b,c),t)});
     gtSched(sIdx(GT.len,b,c),t,d);
     lsched(c,b,t,d)});
@@ -1770,6 +1774,9 @@ function step(c,b,t,d){
   if(NET.role==='host'&&conns.length)netSend({t:'ck',i:c,n:b,d:Math.round((t-ctx.currentTime)*1000),l:outLat()});
 }
 /* Une voix vide et jamais jouée n'a pas encore de nœuds : on ne les crée pas pour rien. */
+function bPumpAt(t,d){if(!bpump)return;var g=bpump.gain;g.cancelScheduledValues(t);
+  if(P.pump>.005){g.setTargetAtTime(1-Math.min(.97,P.pump),t,.004);g.setTargetAtTime(1,t+.02,Math.max(.012,4*d*(.08+P.pumpr*.9))/3)}
+  else g.setTargetAtTime(1,t,.02)}
 function vPlay(g,v,fn){if(ROOKIE&&v>0)return;if(v!==VC[g]&&!ENG[0][g+'v'][v]&&!vHasNotes(g,v))return;inVoice(g,v,fn)}
 function cueStep(c,b,t){
   inCue(function(){if(CUE.b)schedule(sIdx(BL,b,c),c,t);if(CUE.d)drums(c,t);if(CUE.y)ysched(sIdx(Y.len,b,c),t)});
@@ -2594,7 +2601,7 @@ $('y-mut').onclick=function(){
 };
 
 /* ---------- basse : options et presets ---------- */
-var bfq,bSub,bsubg,blfo,blfoF,blfoP,bsd,bsr;
+var bfq,bSub,bsubg,blfo,blfoF,blfoP,bsd,bsr,bpump;
 var BOPT=[['bf-lp','ftype','lowpass'],['bf-bp','ftype','bandpass'],['bf-hp','ftype','highpass'],['bl-cut','lfoT','cut'],['bl-pitch','lfoT','pitch']];
 BOPT.forEach(function(o){$(o[0]).onclick=function(){B[o[1]]=o[2];B.preset='';renderB();applyParams();save();audition(pat[sel])}});
 function bset(a){var o={};BKEYS.forEach(function(k,i){o[k]=a[i]});return o}
@@ -3516,7 +3523,7 @@ document.addEventListener('keydown',function(e){
 /* Un appareil « hôte » produit tout le son ; les « invités » lui envoient leurs gestes et reçoivent son état.
    Liaison directe entre navigateurs (WebRTC, bibliothèque PeerJS). Le serveur public de PeerJS ne sert qu'à mettre
    les appareils en relation, et de relais quand la liaison directe est impossible. */
-var BUILD=94; /* numéro de version de l'appli : identique à celui de version.json */
+var BUILD=95; /* numéro de version de l'appli : identique à celui de version.json */
 var PROTO=7,PID='lesaintteh-v1-',ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',CODE_RE=/^[A-Z2-9]{5}$/;
 var PLOC={dtune:1,ddec:1,lvol:1,lstart:1,lrate:1}; /* potards qui reflètent la sélection locale : jamais synchronisés tels quels */
 var peer=null,conns=[],hconn=null,ncode='',lastRx=0,dialAt=0,lastS={},lastP={},syncT=0,gT=0,nfiles={},hostTries=0,wl=null;
@@ -4849,7 +4856,7 @@ function hubUI(){
   if(VIEW!=='home'&&(VIEW==='b'||VIEW==='y'))$('vback-t').textContent=ROOKIE?VNAME[VIEW]:rname(VIEW+VC[VIEW]);
 }
 /* réglages essentiels visibles, le reste derrière « Plus de réglages » */
-(function(){var ESS={knobs:['cutoff','res','env','decay','accent','drive','vol'],yknobs:['ycut','yres','yenv','ydec','ydly','yrev','yvol'],gknobs:['gcut','gdrv','gdec','glen','ggl','gvib','gvol']};
+(function(){var ESS={knobs:['cutoff','res','env','decay','accent','drive','pump','pumpr','vol'],yknobs:['ycut','yres','yenv','ydec','ydly','yrev','yvol'],gknobs:['gcut','gdrv','gdec','glen','ggl','gvib','gvol']};
   Object.keys(ESS).forEach(function(bx){var box=$(bx),n=0;KN.forEach(function(k){if((k.box||'knobs')!==bx||ESS[bx].indexOf(k.id)>=0||!knobEls[k.id])return;knobEls[k.id].kn.parentNode.classList.add('kadv');n++});
     if(!n)return;var b=document.createElement('button');b.type='button';b.className='ktog';b.setAttribute('aria-expanded','false');var lab='＋ Plus de réglages ('+n+')';b.textContent=lab;
     box.parentNode.insertBefore(b,box.nextSibling);b.onclick=function(){var on=!box.classList.contains('kopen');box.classList.toggle('kopen',on);b.setAttribute('aria-expanded',on?'true':'false');b.textContent=on?'－ Moins de réglages':lab}})})();
