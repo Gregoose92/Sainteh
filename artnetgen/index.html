@@ -72,6 +72,22 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
 /* appairage */
 #pair{padding:24px 18px}
 #pair input{width:100%;font:700 20px ui-monospace,Consolas,monospace;letter-spacing:2px;text-transform:uppercase;text-align:center;background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:14px;margin:14px 0}
+.zrow{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:10px}
+.zchip{background:var(--bg2);border:2px solid var(--line);border-radius:10px;padding:7px 2px;font-weight:700;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.zchip small{font-weight:400;font-size:10px;color:var(--mute)}
+.zchip.on{background:#3a2608}
+.cur{background:var(--bg2);border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:14px}
+.cur b{color:var(--acc)}
+.cat h4{margin:12px 0 6px;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:var(--mute)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px}
+.tl{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:8px 2px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;position:relative}
+.tl span{font-size:22px;line-height:1}
+.tl.on{border:2px solid var(--acc);background:#3a2608}
+.tl i{position:absolute;top:4px;right:5px;width:7px;height:7px;border-radius:50%;background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red)}
+#colWrap.off{display:none}
+.zas{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px}
+.zas button{background:var(--bg3);border:2px solid var(--line);border-radius:10px;padding:9px 0;font-weight:700;font-size:12px}
+.zbadge{position:absolute;top:-4px;right:-4px;width:18px;height:18px;border-radius:50%;color:#000;font:700 10px/18px system-ui;text-align:center}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#000d;padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%}
 .toast.on{opacity:1}
 </style>
@@ -99,12 +115,16 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
     </div>
     <h3>Master</h3>
     <div class="sl"><label>Master</label><input id="master" type="range" min="0" max="100" value="100"><output id="masterV">100</output></div>
-    <h3>Effet</h3>
-    <select id="mode"></select>
+    <h3>Effets</h3>
+    <div class="zrow" id="zrow"></div>
+    <div class="cur">Effet de <b id="zName">Tous</b> : <b id="fxNow">—</b></div>
     <div class="sl"><label>Vitesse</label><input id="speed" type="range" min="1" max="200" value="20"><output id="speedV">1.00</output></div>
-    <h3>Couleur de l'effet</h3>
-    <div class="sw" id="swLive"></div>
-    <div class="colrow"><input type="color" id="color" value="#ff0000"><span class="hint">Couleur utilisée par Couleur fixe, Chenillard, Strobe, Walk</span></div>
+    <div class="sl"><label>Fondu</label><input id="fade" type="range" min="0" max="100" value="10"><output id="fadeV">1.0 s</output></div>
+    <div id="colWrap">
+      <div class="sw" id="swLive"></div>
+      <div class="colrow"><input type="color" id="color" value="#ff0000"><span class="hint">Couleur de l'effet</span></div>
+    </div>
+    <div id="tiles"></div>
   </section>
 
   <!-- MÉMOIRES -->
@@ -122,6 +142,8 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
       <div class="sw" id="swFx"></div>
       <div class="colrow"><input type="color" id="fxColor" value="#ffffff"><button id="fxFollow" class="btn" style="flex:1">↺ Suivre l'effet</button></div>
       <div class="sl"><label>Dimmer</label><input id="fxDim" type="range" min="0" max="100" value="100"><output id="fxDimV">100</output></div>
+      <div class="hint">Mettre dans une zone :</div>
+      <div class="zas" id="zas"></div>
     </div>
   </section>
 </main>
@@ -171,7 +193,23 @@ $('unpair').onclick = () => {
 // ------------------------------------------------------------------ état
 let ST = null;           // état reçu du PC
 let stAt = 0;            // date de l'état (ms)
-const CTL = { v: 1, master: 1, bo: false, mode: 'rainbow', color: '#ff0000', speed: 1, mem: Array(MEM).fill(0), flash: [], fx: {}, send: null };
+const CTL = { v: 1, master: 1, bo: false, mode: 'rainbow', color: '#ff0000', speed: 1, fade: 1, mem: Array(MEM).fill(0), flash: [], fx: {}, send: null, zones: {} };
+let zEdit = 0; // zone réglée sur le téléphone (0 = Tous)
+const ZC = ['#888', '#ff5a4f', '#2ecc71', '#3aa0ff', '#f5c518'];
+const zcol = (z) => ((ST && ST.zc) || ZC)[z] || '#888';
+const zname = (z) => (z ? 'Zone ' + z : 'Tous');
+/** Réglages de la zone affichée : 0 = champs historiques (mode, color, speed), 1–4 = CTL.zones[z]. */
+function zget(z) {
+  if (!z) return { mode: CTL.mode, color: CTL.color, speed: CTL.speed };
+  if (!CTL.zones[z]) { const s = ST && ST.zones ? ST.zones[z] : null; CTL.zones[z] = { mode: s ? s.mode : 'rainbow', color: s ? s.color : '#ff0000', speed: s ? s.speed : 1, t: 0 }; }
+  return CTL.zones[z];
+}
+function zset(k, v) {
+  touch('z' + zEdit + k);
+  if (!zEdit) { CTL[k] = v; touch(k); }
+  else { const Z = zget(zEdit); Z[k] = v; Z.t = Date.now(); }
+  send();
+}
 const touched = {};      // dernière action locale par réglage (pour ne pas être écrasé par l'écho du PC)
 let ctlRef = null, inited = false, sel = new Set();
 
@@ -221,6 +259,12 @@ function pill() {
 function syncFromPC() {
   if (!ST) return;
   for (const k of ['master', 'bo', 'mode', 'color', 'speed']) if (!inited || !recently(k)) CTL[k] = ST[k];
+  if (ST.fade !== undefined && (!inited || !recently('fade'))) CTL.fade = ST.fade;
+  (ST.zones || []).forEach((z, i) => {
+    if (!i) return;
+    const Z = zget(i);
+    for (const k of ['mode', 'color', 'speed']) if (!recently('z' + i + k)) Z[k] = z[k];
+  });
   (ST.lv || []).forEach((v, k) => { if (!inited || !recently('mem' + k)) CTL.mem[k] = v; });
   inited = true;
 }
@@ -229,21 +273,49 @@ function syncFromPC() {
 function renderAll() { renderLive(); renderMems(); renderFx(); }
 
 function renderLive() {
-  if (ST && ST.modes && $('mode').options.length !== ST.modes.length) {
-    $('mode').innerHTML = ST.modes.map(([id, l]) => `<option value="${id}">${l}</option>`).join('');
-  }
-  if (!recently('mode')) $('mode').value = CTL.mode;
+  renderZones();
+  if (!recently('fade')) $('fade').value = Math.round(CTL.fade * 10);
+  $('fadeV').textContent = CTL.fade ? (+CTL.fade).toFixed(1) + ' s' : 'aucun';
   if (!recently('master')) { $('master').value = Math.round(CTL.master * 100); }
   $('masterV').textContent = Math.round(CTL.master * 100);
-  if (!recently('speed')) $('speed').value = Math.round(CTL.speed * 20);
-  $('speedV').textContent = (+CTL.speed).toFixed(2);
-  if (!recently('color')) $('color').value = CTL.color;
+  const Z = zget(zEdit);
+  if (!recently('z' + zEdit + 'speed')) $('speed').value = Math.round(Z.speed * 20);
+  $('speedV').textContent = (+Z.speed).toFixed(2);
+  if (!recently('z' + zEdit + 'color')) $('color').value = Z.color;
   $('bo').classList.toggle('on', !!CTL.bo);
   $('bo').textContent = CTL.bo ? 'BLACKOUT ACTIF' : 'BLACKOUT';
   const on = ST ? ST.sending : false;
   $('go').classList.toggle('on', on);
   $('go').textContent = on ? '■ STOP' : '▶ START';
-  markSw('swLive', CTL.color);
+  markSw('swLive', Z.color);
+}
+
+/** Zones (Tous / Z1–Z4) + tuiles d'effets, comme sur le PC. */
+function renderZones() {
+  const zs = ST && ST.zones ? ST.zones : [{ n: 0 }];
+  const hasZones = zs.length > 1 && ST.out === 'fixtures';
+  if (!hasZones) zEdit = 0;
+  $('zrow').hidden = !hasZones;
+  $('zrow').innerHTML = hasZones ? zs.map((z, i) =>
+    `<button class="zchip${i === zEdit ? ' on' : ''}" data-z="${i}" style="border-color:${i === zEdit ? zcol(i) : 'var(--line)'}">` +
+    `<span style="color:${zcol(i)}">● ${i ? 'Z' + i : 'Tous'}</span><small>${z.n} projo${z.n > 1 ? 's' : ''}</small></button>`).join('') : '';
+  const Z = zget(zEdit);
+  const all = ST && ST.cats ? ST.cats : ST && ST.modes ? [['Effets', ST.modes.map(([id, l]) => [id, '', l, 1])]] : []; // PC ancienne version : simple liste
+  const meta = all.flatMap(([, l]) => l).find(([id]) => id === Z.mode);
+  $('zName').textContent = zname(zEdit);
+  $('zName').style.color = zEdit ? zcol(zEdit) : '';
+  $('fxNow').textContent = meta ? meta[1] + ' ' + meta[2] : Z.mode;
+  $('colWrap').classList.toggle('off', !!meta && !meta[3]); // couleur seulement si l'effet l'utilise
+  const sig = JSON.stringify(all) + zEdit;
+  const box = $('tiles');
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    box.innerHTML = all.filter(([cat]) => !(zEdit && cat === 'Tests')).map(([cat, l]) =>
+      `<div class="cat"><h4>${esc(cat)}</h4><div class="tiles">` +
+      l.map(([id, ic, n, c]) => `<button class="tl" data-m="${id}"><span>${ic}</span>${esc(n)}${c ? '<i></i>' : ''}</button>`).join('') +
+      `</div></div>`).join('');
+  }
+  box.querySelectorAll('.tl').forEach((b) => b.classList.toggle('on', b.dataset.m === Z.mode));
 }
 
 function markSw(id, hex) {
@@ -286,7 +358,8 @@ function renderFx() {
     const pend = CTL.fx[i] && Date.now() - CTL.fx[i].t < 3000 ? CTL.fx[i] : null; // réglage local pas encore revenu
     const c = pend ? pend.c : f.c, d = pend ? pend.d : f.d;
     const style = c ? `background:${c};opacity:${0.25 + 0.75 * d / 100}` : `opacity:${0.25 + 0.75 * d / 100}`;
-    return `<div class="fxi${sel.has(i) ? ' sel' : ''}" data-i="${i}"><div class="dot${c ? '' : ' eff'}" style="${style}"></div>` +
+    const zb = f.z ? `<span class="zbadge" style="background:${zcol(f.z)}">${f.z}</span>` : '';
+    return `<div class="fxi${sel.has(i) ? ' sel' : ''}" data-i="${i}"><div class="dot${c ? '' : ' eff'}" style="${style}">${zb}</div>` +
       `<div>${esc(f.n)}</div><div class="dim">${d < 100 ? d + ' %' : ''}</div></div>`;
   }).join('');
   sheetUI();
@@ -305,6 +378,9 @@ function sheetUI() {
   if (!recently('fxDim')) { $('fxDim').value = d; $('fxDimV').textContent = d; }
   if (c && !recently('fxColor')) $('fxColor').value = c;
   markSw('swFx', c);
+  const zf = sel.size === 1 ? (f.z || 0) : -1;
+  $('zas').innerHTML = [0, 1, 2, 3, 4].map((z) =>
+    `<button data-z="${z}" style="border-color:${z === zf ? zcol(z) : 'var(--line)'};color:${zcol(z)}">${z ? 'Z' + z : 'Aucune'}</button>`).join('');
 }
 
 // ------------------------------------------------------------------ actions
@@ -320,9 +396,11 @@ $('go').onclick = () => {
   CTL.send = { on: !on, t: Date.now() }; send(); toast(on ? 'Arrêt demandé' : 'Démarrage demandé');
 };
 $('master').oninput = (e) => { touch('master'); CTL.master = e.target.value / 100; $('masterV').textContent = e.target.value; send(); };
-$('speed').oninput = (e) => { touch('speed'); CTL.speed = e.target.value / 20; $('speedV').textContent = CTL.speed.toFixed(2); send(); };
-$('mode').oninput = (e) => { touch('mode'); CTL.mode = e.target.value; send(); };
-const setLiveColor = (c) => { touch('color'); CTL.color = c; $('color').value = c; markSw('swLive', c); send(); };
+$('speed').oninput = (e) => { const v = e.target.value / 20; $('speedV').textContent = v.toFixed(2); zset('speed', v); };
+$('fade').oninput = (e) => { touch('fade'); CTL.fade = e.target.value / 10; $('fadeV').textContent = CTL.fade ? CTL.fade.toFixed(1) + ' s' : 'aucun'; send(); };
+const setLiveColor = (c) => { $('color').value = c; markSw('swLive', c); zset('color', c); };
+$('zrow').addEventListener('click', (e) => { const b = e.target.closest('.zchip'); if (!b) return; zEdit = +b.dataset.z; renderLive(); });
+$('tiles').addEventListener('click', (e) => { const b = e.target.closest('.tl'); if (!b) return; zset('mode', b.dataset.m); renderLive(); });
 $('color').oninput = (e) => setLiveColor(e.target.value);
 buildSw('swLive', setLiveColor);
 $('memAll0').onclick = () => { for (let k = 0; k < MEM; k++) { CTL.mem[k] = 0; touch('mem' + k); } CTL.flash = []; renderMems(); send(); };
@@ -351,6 +429,17 @@ const setFxColor = (c) => { touch('fxColor'); $('fxColor').value = c; setFx((v) 
 buildSw('swFx', setFxColor);
 $('fxColor').oninput = (e) => setFxColor(e.target.value);
 $('fxFollow').onclick = () => setFx(() => ({ c: null, d: 100 }));
+$('zas').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const z = +b.dataset.z, t = Date.now();
+  for (const i of sel) if (ST.fx[i]) {
+    const p = CTL.fx[i] && t - CTL.fx[i].t < 3000 ? CTL.fx[i] : ST.fx[i];
+    CTL.fx[i] = { c: p.c ?? null, d: p.d ?? 100, z, t: t + i / 1000 };
+    ST.fx[i].z = z;
+  }
+  toast(sel.size + ' projo' + (sel.size > 1 ? 's' : '') + ' → ' + zname(z));
+  renderFx(); send();
+});
 $('fxDim').oninput = (e) => { touch('fxDim'); $('fxDimV').textContent = e.target.value; const d = +e.target.value; setFx((v) => ({ c: v.c, d })); };
 
 // Onglets
