@@ -72,7 +72,7 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
 /* appairage */
 #pair{padding:24px 18px}
 #pair input{width:100%;font:700 20px ui-monospace,Consolas,monospace;letter-spacing:2px;text-transform:uppercase;text-align:center;background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:14px;margin:14px 0}
-.zrow{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:10px}
+.zrow{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
 .zchip{background:var(--bg2);border:2px solid var(--line);border-radius:10px;padding:7px 2px;font-weight:700;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px}
 .zchip small{font-weight:400;font-size:10px;color:var(--mute)}
 .zchip.on{background:#3a2608}
@@ -196,18 +196,21 @@ let stAt = 0;            // date de l'état (ms)
 const CTL = { v: 1, master: 1, bo: false, mode: 'rainbow', color: '#ff0000', speed: 1, fade: 1, mem: Array(MEM).fill(0), flash: [], fx: {}, send: null, zones: {} };
 let zEdit = 0; // zone réglée sur le téléphone (0 = Tous)
 const ZC = ['#888', '#ff5a4f', '#2ecc71', '#3aa0ff', '#f5c518'];
-const zcol = (z) => ((ST && ST.zc) || ZC)[z] || '#888';
-const zname = (z) => (z ? 'Zone ' + z : 'Tous');
+const zcol = (z) => (z === -1 ? '#fff' : ((ST && ST.zc) || ZC)[z] || '#888');
+const zname = (z) => (z === -1 ? 'Toutes les zones' : z ? 'Zone ' + z : 'Tous');
 /** Réglages de la zone affichée : 0 = champs historiques (mode, color, speed), 1–4 = CTL.zones[z]. */
 function zget(z) {
-  if (!z) return { mode: CTL.mode, color: CTL.color, speed: CTL.speed };
+  if (z <= 0) return { mode: CTL.mode, color: CTL.color, speed: CTL.speed };
   if (!CTL.zones[z]) { const s = ST && ST.zones ? ST.zones[z] : null; CTL.zones[z] = { mode: s ? s.mode : 'rainbow', color: s ? s.color : '#ff0000', speed: s ? s.speed : 1, t: 0 }; }
   return CTL.zones[z];
 }
 function zset(k, v) {
   touch('z' + zEdit + k);
-  if (!zEdit) { CTL[k] = v; touch(k); }
-  else { const Z = zget(zEdit); Z[k] = v; Z.t = Date.now(); }
+  if (zEdit <= 0) { CTL[k] = v; touch(k); }
+  if (zEdit === -1) { // toutes les zones : même réglage partout
+    const t = Date.now();
+    for (let z = 1; z <= 4; z++) { const Z = zget(z); Z[k] = v; Z.t = t + z / 1000; touch('z' + z + k); }
+  } else if (zEdit > 0) { const Z = zget(zEdit); Z[k] = v; Z.t = Date.now(); }
   send();
 }
 const touched = {};      // dernière action locale par réglage (pour ne pas être écrasé par l'écho du PC)
@@ -296,9 +299,11 @@ function renderZones() {
   const hasZones = zs.length > 1 && ST.out === 'fixtures';
   if (!hasZones) zEdit = 0;
   $('zrow').hidden = !hasZones;
-  $('zrow').innerHTML = hasZones ? zs.map((z, i) =>
+  const total = zs.reduce((a, z) => a + (z.n || 0), 0);
+  const chip = (i, label, n) =>
     `<button class="zchip${i === zEdit ? ' on' : ''}" data-z="${i}" style="border-color:${i === zEdit ? zcol(i) : 'var(--line)'}">` +
-    `<span style="color:${zcol(i)}">● ${i ? 'Z' + i : 'Tous'}</span><small>${z.n} projo${z.n > 1 ? 's' : ''}</small></button>`).join('') : '';
+    `<span style="color:${zcol(i)}">● ${label}</span><small>${n} projo${n > 1 ? 's' : ''}</small></button>`;
+  $('zrow').innerHTML = hasZones ? chip(-1, 'Toutes', total) + zs.map((z, i) => chip(i, i ? 'Z' + i : 'Tous', z.n)).join('') : '';
   const Z = zget(zEdit);
   const all = ST && ST.cats ? ST.cats : ST && ST.modes ? [['Effets', ST.modes.map(([id, l]) => [id, '', l, 1])]] : []; // PC ancienne version : simple liste
   const meta = all.flatMap(([, l]) => l).find(([id]) => id === Z.mode);
@@ -310,7 +315,7 @@ function renderZones() {
   const box = $('tiles');
   if (box.dataset.sig !== sig) {
     box.dataset.sig = sig;
-    box.innerHTML = all.filter(([cat]) => !(zEdit && cat === 'Tests')).map(([cat, l]) =>
+    box.innerHTML = all.filter(([cat]) => !(zEdit !== 0 && cat === 'Tests')).map(([cat, l]) =>
       `<div class="cat"><h4>${esc(cat)}</h4><div class="tiles">` +
       l.map(([id, ic, n, c]) => `<button class="tl" data-m="${id}"><span>${ic}</span>${esc(n)}${c ? '<i></i>' : ''}</button>`).join('') +
       `</div></div>`).join('');
