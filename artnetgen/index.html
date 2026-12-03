@@ -91,6 +91,13 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
 .zas{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px}
 .zas button{background:var(--bg3);border:2px solid var(--line);border-radius:10px;padding:9px 0;font-weight:700;font-size:12px}
 .zbadge{position:absolute;top:-4px;right:-4px;width:18px;height:18px;border-radius:50%;color:#000;font:700 10px/18px system-ui;text-align:center}
+.mic{width:100%;font-size:16px;padding:16px 0}
+.mic.on{background:#7a1a1a;border-color:#e01818}
+.pvu{display:grid;grid-template-columns:1fr 1fr 1fr 22px;gap:6px;align-items:center;margin:10px 0 4px}
+.pvu div{height:12px;background:var(--bg3);border-radius:4px;overflow:hidden}
+.pvu i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2ecc71,#f5c518,#ff4040)}
+.plamp{width:18px;height:18px;border-radius:50%;background:#333;border:1px solid #555}
+.plamp.on{background:var(--acc);box-shadow:0 0 12px var(--acc)}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#000d;padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%}
 .toast.on{opacity:1}
 </style>
@@ -116,6 +123,10 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
       <button id="bo" class="btn bo">BLACKOUT</button>
       <button id="go" class="btn go">▶ START</button>
     </div>
+    <h3>Écoute 🎤</h3>
+    <button id="micBtn" class="btn mic">🎤 Écouter la musique</button>
+    <div class="pvu"><div><i id="pvB"></i></div><div><i id="pvM"></i></div><div><i id="pvH"></i></div><b id="pLamp" class="plamp"></b></div>
+    <div class="hint" id="micSt">Le micro du téléphone fait réagir les effets « Son 🎤 ». Sur le PC : Écoute → Source « Micro du téléphone ». Garde l'écran allumé et l'appli au premier plan.</div>
     <h3>Master</h3>
     <div class="sl"><label>Master</label><input id="master" type="range" min="0" max="100" value="100"><output id="masterV">100</output></div>
     <h3>Effets</h3>
@@ -159,6 +170,68 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
 </nav>
 <div id="toast" class="toast"></div>
 
+<script src="../peerjs.min.js"></script>
+<script>
+// ArtNetGen — analyse du son (micro) : niveau, basses / médiums / aigus, détection des temps (beats)
+// Même code dans la télécommande téléphone.
+function SoundAnalyzer(stream, onFrame) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC();
+  if (ac.state === 'suspended') ac.resume();
+  const src = ac.createMediaStreamSource(stream);
+  const an = ac.createAnalyser();
+  an.fftSize = 1024;
+  an.smoothingTimeConstant = 0.5;
+  src.connect(an);
+  const fd = new Uint8Array(an.frequencyBinCount), td = new Uint8Array(an.fftSize);
+  const hz = ac.sampleRate / an.fftSize;
+  const band = (lo, hi) => {
+    let s = 0, n = 0;
+    for (let i = Math.max(1, Math.floor(lo / hz)); i <= Math.min(fd.length - 1, Math.ceil(hi / hz)); i++) { s += fd[i]; n++; }
+    return n ? s / n / 255 : 0;
+  };
+  // Gain automatique : chaque valeur est rapportée à son maximum récent (qui redescend doucement)
+  const peak = { l: 0.05, b: 0.05, m: 0.05, h: 0.05 }, env = { l: 0, b: 0, m: 0, h: 0 };
+  let avgB = 0, lastBeat = 0, beats = 0, bpm = 0;
+  const iv = [];
+  const timer = setInterval(() => {
+    an.getByteFrequencyData(fd);
+    an.getByteTimeDomainData(td);
+    let rms = 0;
+    for (let i = 0; i < td.length; i++) { const x = (td[i] - 128) / 128; rms += x * x; }
+    rms = Math.sqrt(rms / td.length);
+    const raw = { l: rms, b: band(35, 150), m: band(150, 2000), h: band(2000, 9000) };
+    for (const k in raw) {
+      peak[k] = Math.max(raw[k], peak[k] * 0.996, 0.02);
+      const v = Math.min(1, raw[k] / peak[k]);
+      env[k] = Math.max(v, env[k] * 0.82); // attaque immédiate, retombée douce
+    }
+    // Temps fort : les basses dépassent nettement leur moyenne récente
+    const now = performance.now();
+    avgB = avgB * 0.94 + raw.b * 0.06;
+    if (raw.b > avgB * 1.3 && raw.b > peak.b * 0.5 && now - lastBeat > 260) {
+      if (lastBeat && now - lastBeat < 1500) { iv.push(now - lastBeat); if (iv.length > 12) iv.shift(); }
+      lastBeat = now;
+      beats++;
+      if (iv.length >= 4) {
+        const s = [...iv].sort((a, b) => a - b), med = s[s.length >> 1];
+        let b = 60000 / med;
+        while (b < 70) b *= 2;
+        while (b > 190) b /= 2;
+        bpm = Math.round(b);
+      }
+    }
+    onFrame({ lvl: env.l, bass: env.b, mid: env.m, high: env.h, beats, bpm });
+  }, 33);
+  return {
+    stop() {
+      clearInterval(timer);
+      stream.getTracks().forEach((t) => t.stop());
+      try { ac.close(); } catch { /* */ }
+    }
+  };
+}
+</script>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getFirestore, doc, onSnapshot, setDoc, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -455,6 +528,68 @@ document.querySelectorAll('nav button[data-p]').forEach((b) => (b.onclick = () =
   document.querySelectorAll('nav button[data-p]').forEach((x) => x.classList.toggle('on', x === b));
   document.querySelectorAll('.page').forEach((p) => p.classList.toggle('on', p.id === 'p-' + b.dataset.p));
 }));
+
+// ------------------------------------------------------------------ écoute 🎤 (micro → PC en direct, WebRTC)
+let mic = null, mpeer = null, mconn = null, wake = null, mretry = 0, lastBeats = -1;
+const micSt = (t) => { $('micSt').textContent = t; };
+const r3 = (v) => Math.round(v * 1000) / 1000;
+function peerClose() {
+  if (mconn) try { mconn.close(); } catch {}
+  if (mpeer) try { mpeer.destroy(); } catch {}
+  mconn = mpeer = null;
+}
+function peerRetry() {
+  if (!mic || mretry) return;
+  mretry = setTimeout(() => { mretry = 0; if (mic) { peerClose(); peerConnect(); } }, 4000);
+}
+function peerConnect() {
+  if (typeof Peer === 'undefined') { micSt('⚠ Liaison directe indisponible sur ce navigateur'); return; }
+  const p = new Peer();
+  mpeer = p;
+  p.on('open', () => {
+    const c = p.connect('agn-' + code.toLowerCase(), { reliable: false, serialization: 'json' });
+    mconn = c;
+    c.on('open', () => micSt('● Le PC reçoit le son'));
+    c.on('close', () => { micSt('Liaison perdue — nouvel essai…'); peerRetry(); });
+    c.on('error', peerRetry);
+  });
+  p.on('error', (e) => {
+    micSt(e.type === 'peer-unavailable' ? 'PC introuvable : sur le PC, Écoute → Source « Micro du téléphone »' : '⚠ ' + e.type + ' — nouvel essai…');
+    peerRetry();
+  });
+}
+async function micStart() {
+  let st;
+  try {
+    st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch (e) { toast('Micro refusé : autorise-le dans les réglages du navigateur'); return; }
+  mic = SoundAnalyzer(st, (f) => {
+    $('pvB').style.width = Math.round(f.bass * 100) + '%';
+    $('pvM').style.width = Math.round(f.mid * 100) + '%';
+    $('pvH').style.width = Math.round(f.high * 100) + '%';
+    if (f.beats !== lastBeats) { lastBeats = f.beats; const l = $('pLamp'); l.classList.add('on'); setTimeout(() => l.classList.remove('on'), 90); }
+    if (mconn && mconn.open) try { mconn.send({ a: [r3(f.lvl), r3(f.bass), r3(f.mid), r3(f.high)], b: f.beats, p: f.bpm }); } catch {}
+  });
+  try { wake = await navigator.wakeLock.request('screen'); } catch {}
+  $('micBtn').classList.add('on'); $('micBtn').textContent = '■ Arrêter l\'écoute';
+  micSt('Connexion au PC…');
+  peerConnect();
+}
+function micStop() {
+  if (mic) mic.stop();
+  mic = null;
+  clearTimeout(mretry); mretry = 0;
+  peerClose();
+  if (wake) try { wake.release(); } catch {}
+  wake = null;
+  $('micBtn').classList.remove('on'); $('micBtn').textContent = '🎤 Écouter la musique';
+  ['pvB', 'pvM', 'pvH'].forEach((id) => { $(id).style.width = '0'; });
+  micSt('Écoute arrêtée.');
+}
+$('micBtn').onclick = () => (mic ? micStop() : micStart());
+document.addEventListener('visibilitychange', async () => {
+  if (!document.hidden && mic && !wake) try { wake = await navigator.wakeLock.request('screen'); } catch {}
+});
 
 // ------------------------------------------------------------------ démarrage
 if (code.length === 16) connect(); else showPair();
