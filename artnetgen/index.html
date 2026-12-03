@@ -98,6 +98,9 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
 .pvu i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2ecc71,#f5c518,#ff4040)}
 .plamp{width:18px;height:18px;border-radius:50%;background:#333;border:1px solid #555}
 .plamp.on{background:var(--acc);box-shadow:0 0 12px var(--acc)}
+.bandrow{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.bandrow button{background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:10px 0;font-weight:700;font-size:13px}
+.bandrow button.on{background:var(--acc);color:#000;border-color:var(--acc)}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#000d;padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%}
 .toast.on{opacity:1}
 </style>
@@ -132,6 +135,7 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
     <h3>Effets</h3>
     <div class="zrow" id="zrow"></div>
     <div class="cur">Effet de <b id="zName">Tous</b> : <b id="fxNow">—</b></div>
+    <div class="bandrow" id="bandRow" hidden><button data-b="bass">Basses</button><button data-b="mid">Médiums</button><button data-b="high">Aigus</button><button data-b="lvl">Volume</button></div>
     <div class="sl"><label>Vitesse</label><input id="speed" type="range" min="1" max="200" value="20"><output id="speedV">1.00</output></div>
     <div class="sl"><label>Fondu</label><input id="fade" type="range" min="0" max="100" value="10"><output id="fadeV">1.0 s</output></div>
     <div id="colWrap">
@@ -182,9 +186,15 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
  * Méthode :
  *  - FFT 2048 points (≈ 23 Hz par case à 48 kHz) : assez fin pour séparer kick / basse.
  *  - Puissance de chaque bande en linéaire (somme des 10^(dB/10)), puis repassée en dB.
- *  - Chaque bande a sa propre échelle automatique : plancher (bruit de fond, suivi par le bas)
- *    et plafond (pics récents, suivi par le haut), avec au moins 15 dB d'écart.
- *    → 0 = rien au-dessus du bruit de fond, 1 = aussi fort que les derniers pics de CETTE bande.
+ *  - Niveau global (VU-mètre) : échelle automatique plancher (bruit de fond) / plafond (pics récents).
+ *  - Basses / médiums / aigus : on veut qu'elles bougent CHACUNE pour leur propre raison,
+ *    pas toutes ensemble avec le volume du morceau. Chaque bande combine :
+ *      · sa « part » du spectre (bande − total, en dB) comparée à sa part habituelle
+ *        → indépendant du volume : monte quand CETTE bande prend le dessus (kick, charley…)
+ *      · son niveau comparé à son niveau habituel (≈ 1,5 s)
+ *      · pour les aigus, un bonus d'attaque (montée soudaine) : une charley est très brève.
+ *    « Habituel » = moyenne et écart moyen glissants : la valeur vaut ~0,35 en régime normal,
+ *    1 quand la bande dépasse son habitude de 2 écarts. Silence → 0 (porte sur le niveau global).
  *  - Temps forts : la puissance des basses dépasse nettement sa moyenne glissante (≈ 1 s)
  *    et est en train de monter, avec 260 ms minimum entre deux temps.
  */
@@ -217,8 +227,20 @@ function SoundAnalyzer(stream, onFrame, acReady) {
 
   // Bandes (Hz) — on laisse un trou entre basses et médiums pour mieux les séparer
   const BANDS = { b: [40, 160], m: [300, 2500], h: [3500, 12000] };
-  const st = {};                     // échelle auto + enveloppe par bande (l = niveau global)
-  for (const k of ['l', 'b', 'm', 'h']) st[k] = { floor: null, peak: null, env: 0 };
+  const st = {};                     // échelle auto du niveau global
+  for (const k of ['l']) st[k] = { floor: null, peak: null, env: 0 };
+  // statistiques glissantes : moyenne m, écart moyen d (dB) — constante de temps ≈ 1,5 s
+  const mk = () => ({ m: null, d: 3 });
+  const LV = { b: mk(), m: mk(), h: mk() }, SH = { b: mk(), m: mk(), h: mk() };
+  const ENV = { b: 0, m: 0, h: 0 }, PREV = { b: null, m: null, h: null };
+  const rel = (o, x) => {
+    if (o.m === null) o.m = x;
+    const dv = x - o.m;
+    o.m += 0.02 * dv;
+    o.d += 0.02 * (Math.abs(dv) - o.d);
+    if (o.d < 1) o.d = 1;
+    return (x - (o.m - o.d)) / (3 * o.d); // ≈0,33 à la moyenne, 1 à +2 écarts, 0 à −1 écart
+  };
   const norm = (k, db) => {
     const s = st[k];
     if (s.floor === null) { s.floor = db; s.peak = db + 15; }
@@ -242,12 +264,21 @@ function SoundAnalyzer(stream, onFrame, acReady) {
     rms = Math.sqrt(rms / td.length);
 
     const pB = bandPow(...BANDS.b), pM = bandPow(...BANDS.m), pH = bandPow(...BANDS.h);
-    const out = {
-      lvl: norm('l', toDb(rms * rms)),
-      bass: norm('b', toDb(pB)),
-      mid: norm('m', toDb(pM)),
-      high: norm('h', toDb(pH))
+    const lvl = norm('l', toDb(rms * rms));
+    const gate = Math.min(1, lvl / 0.08);            // silence ou bruit de fond → bandes à 0
+    const dTot = toDb(pB + pM + pH);
+    const band = (k, p, attackW) => {
+      const db = toDb(p);
+      const shape = rel(SH[k], db - dTot);           // part de la bande dans le spectre
+      const level = rel(LV[k], db);                  // niveau de la bande / son habitude
+      let v = 0.55 * shape + 0.45 * level;
+      if (attackW && PREV[k] !== null) v += attackW * Math.max(0, (db - PREV[k]) / (2 * LV[k].d)); // attaque
+      PREV[k] = db;
+      v = Math.min(1, Math.max(0, v)) * gate;
+      ENV[k] = Math.max(v, ENV[k] * 0.78);           // attaque immédiate, retombée ≈ 130 ms
+      return ENV[k];
     };
+    const out = { lvl, bass: band('b', pB, 0.15), mid: band('m', pM, 0), high: band('h', pH, 0.45) };
 
     // Temps fort sur les basses : moyenne + écart-type glissants (≈ 1 s)
     const now = performance.now();
@@ -319,15 +350,15 @@ $('unpair').onclick = () => {
 // ------------------------------------------------------------------ état
 let ST = null;           // état reçu du PC
 let stAt = 0;            // date de l'état (ms)
-const CTL = { v: 1, master: 1, bo: false, mode: 'rainbow', color: '#ff0000', speed: 1, fade: 1, mem: Array(MEM).fill(0), flash: [], fx: {}, send: null, zones: {} };
+const CTL = { v: 1, master: 1, bo: false, mode: 'rainbow', color: '#ff0000', speed: 1, fade: 1, band: 'bass', mem: Array(MEM).fill(0), flash: [], fx: {}, send: null, zones: {} };
 let zEdit = 0; // zone réglée sur le téléphone (0 = Tous)
 const ZC = ['#888', '#ff5a4f', '#2ecc71', '#3aa0ff', '#f5c518'];
 const zcol = (z) => (z === -1 ? '#fff' : ((ST && ST.zc) || ZC)[z] || '#888');
 const zname = (z) => (z === -1 ? 'Toutes les zones' : z ? 'Zone ' + z : 'Tous');
 /** Réglages de la zone affichée : 0 = champs historiques (mode, color, speed), 1–4 = CTL.zones[z]. */
 function zget(z) {
-  if (z <= 0) return { mode: CTL.mode, color: CTL.color, speed: CTL.speed };
-  if (!CTL.zones[z]) { const s = ST && ST.zones ? ST.zones[z] : null; CTL.zones[z] = { mode: s ? s.mode : 'rainbow', color: s ? s.color : '#ff0000', speed: s ? s.speed : 1, t: 0 }; }
+  if (z <= 0) return { mode: CTL.mode, color: CTL.color, speed: CTL.speed, band: CTL.band };
+  if (!CTL.zones[z]) { const s = ST && ST.zones ? ST.zones[z] : null; CTL.zones[z] = { mode: s ? s.mode : 'rainbow', color: s ? s.color : '#ff0000', speed: s ? s.speed : 1, band: s && s.band ? s.band : 'bass', t: 0 }; }
   return CTL.zones[z];
 }
 function zset(k, v) {
@@ -388,11 +419,12 @@ function pill() {
 function syncFromPC() {
   if (!ST) return;
   for (const k of ['master', 'bo', 'mode', 'color', 'speed']) if (!inited || !recently(k)) CTL[k] = ST[k];
+  if (ST.band && (!inited || !recently('band'))) CTL.band = ST.band;
   if (ST.fade !== undefined && (!inited || !recently('fade'))) CTL.fade = ST.fade;
   (ST.zones || []).forEach((z, i) => {
     if (!i) return;
     const Z = zget(i);
-    for (const k of ['mode', 'color', 'speed']) if (!recently('z' + i + k)) Z[k] = z[k];
+    for (const k of ['mode', 'color', 'speed', 'band']) if (z[k] !== undefined && !recently('z' + i + k)) Z[k] = z[k];
   });
   (ST.lv || []).forEach((v, k) => { if (!inited || !recently('mem' + k)) CTL.mem[k] = v; });
   inited = true;
@@ -437,6 +469,8 @@ function renderZones() {
   $('zName').style.color = zEdit ? zcol(zEdit) : '';
   $('fxNow').textContent = meta ? meta[1] + ' ' + meta[2] : Z.mode;
   $('colWrap').classList.toggle('off', !!meta && !meta[3]); // couleur seulement si l'effet l'utilise
+  $('bandRow').hidden = Z.mode !== 'snd_band';                // choix de la bande pour « Réagit à une bande »
+  $('bandRow').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.b === (Z.band || 'bass')));
   const sig = JSON.stringify(all) + zEdit;
   const box = $('tiles');
   if (box.dataset.sig !== sig) {
@@ -531,6 +565,7 @@ $('speed').oninput = (e) => { const v = e.target.value / 20; $('speedV').textCon
 $('fade').oninput = (e) => { touch('fade'); CTL.fade = e.target.value / 10; $('fadeV').textContent = CTL.fade ? CTL.fade.toFixed(1) + ' s' : 'aucun'; send(); };
 const setLiveColor = (c) => { $('color').value = c; markSw('swLive', c); zset('color', c); };
 $('zrow').addEventListener('click', (e) => { const b = e.target.closest('.zchip'); if (!b) return; zEdit = +b.dataset.z; renderLive(); });
+$('bandRow').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; zset('band', b.dataset.b); renderLive(); });
 $('tiles').addEventListener('click', (e) => { const b = e.target.closest('.tl'); if (!b) return; zset('mode', b.dataset.m); renderLive(); });
 $('color').oninput = (e) => setLiveColor(e.target.value);
 buildSw('swLive', setLiveColor);
