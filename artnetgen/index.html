@@ -174,15 +174,24 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
 <script>
 // ArtNetGen — analyse du son (micro) : niveau, basses / médiums / aigus, détection des temps (beats)
 // Même code dans la télécommande téléphone.
-function SoundAnalyzer(stream, onFrame) {
+/**
+ * acReady : contexte audio créé AU MOMENT du clic (obligatoire sur iPhone, sinon il reste en pause).
+ * L'analyseur est relié à la sortie via un volume à 0 : sans ça, Safari (et parfois Chrome)
+ * ne fait pas tourner le graphe et l'analyse ne voit que du silence. On n'entend rien.
+ */
+function SoundAnalyzer(stream, onFrame, acReady) {
   const AC = window.AudioContext || window.webkitAudioContext;
-  const ac = new AC();
-  if (ac.state === 'suspended') ac.resume();
+  const ac = acReady || new AC();
+  if (ac.state !== 'running') ac.resume().catch(() => {});
   const src = ac.createMediaStreamSource(stream);
   const an = ac.createAnalyser();
   an.fftSize = 1024;
   an.smoothingTimeConstant = 0.5;
+  const mute = ac.createGain();
+  mute.gain.value = 0;
   src.connect(an);
+  an.connect(mute);
+  mute.connect(ac.destination);
   const fd = new Uint8Array(an.frequencyBinCount), td = new Uint8Array(an.fftSize);
   const hz = ac.sampleRate / an.fftSize;
   const band = (lo, hi) => {
@@ -221,7 +230,8 @@ function SoundAnalyzer(stream, onFrame) {
         bpm = Math.round(b);
       }
     }
-    onFrame({ lvl: env.l, bass: env.b, mid: env.m, high: env.h, beats, bpm });
+    if (ac.state !== 'running') ac.resume().catch(() => {});
+    onFrame({ lvl: env.l, bass: env.b, mid: env.m, high: env.h, beats, bpm, raw: rms, state: ac.state });
   }, 33);
   return {
     stop() {
@@ -559,17 +569,34 @@ function peerConnect() {
   });
 }
 async function micStart() {
+  // Contexte audio créé TOUT DE SUITE, pendant l'appui (sinon l'iPhone le laisse en pause)
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC();
+  ac.resume().catch(() => {});
   let st;
   try {
     st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-  } catch (e) { toast('Micro refusé : autorise-le dans les réglages du navigateur'); return; }
+  } catch (e) {
+    try { ac.close(); } catch {}
+    micSt('⚠ Micro refusé (' + (e.name || e.message) + '). iPhone : Réglages → Safari → Micro → Autoriser, puis recharge la page.');
+    toast('Micro refusé');
+    return;
+  }
+  let heard = 0, frames = 0;
+  setTimeout(() => { // diagnostic après 3 s
+    if (!mic) return;
+    if (!frames) micSt('⚠ L\'analyse ne démarre pas (moteur audio : ' + ac.state + '). Arrête puis relance l\'écoute.');
+    else if (!heard) micSt('⚠ Le micro ne capte que du silence : vérifie qu\'aucune autre appli n\'utilise le micro.');
+  }, 3000);
   mic = SoundAnalyzer(st, (f) => {
+    frames++;
+    if ((f.raw || 0) > 0.002) heard++;
     $('pvB').style.width = Math.round(f.bass * 100) + '%';
     $('pvM').style.width = Math.round(f.mid * 100) + '%';
     $('pvH').style.width = Math.round(f.high * 100) + '%';
     if (f.beats !== lastBeats) { lastBeats = f.beats; const l = $('pLamp'); l.classList.add('on'); setTimeout(() => l.classList.remove('on'), 90); }
-    if (mconn && mconn.open) try { mconn.send({ a: [r3(f.lvl), r3(f.bass), r3(f.mid), r3(f.high)], b: f.beats, p: f.bpm }); } catch {}
-  });
+    if (mconn && mconn.open) try { mconn.send({ a: [r3(f.lvl), r3(f.bass), r3(f.mid), r3(f.high)], b: f.beats, p: f.bpm, r: r3(f.raw || 0) }); } catch {}
+  }, ac);
   try { wake = await navigator.wakeLock.request('screen'); } catch {}
   $('micBtn').classList.add('on'); $('micBtn').textContent = '■ Arrêter l\'écoute';
   micSt('Connexion au PC…');
