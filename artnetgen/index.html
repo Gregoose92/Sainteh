@@ -198,7 +198,7 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
  *  - Temps forts : la puissance des basses dépasse nettement sa moyenne glissante (≈ 1 s)
  *    et est en train de monter, avec 260 ms minimum entre deux temps.
  */
-function SoundAnalyzer(stream, onFrame, acReady) {
+function SoundAnalyzer(stream, onFrame, acReady, bandsInit) {
   const AC = window.AudioContext || window.webkitAudioContext;
   const ac = acReady || new AC();
   if (ac.state !== 'running') ac.resume().catch(() => {});
@@ -227,6 +227,7 @@ function SoundAnalyzer(stream, onFrame, acReady) {
 
   // Bandes (Hz) — on laisse un trou entre basses et médiums pour mieux les séparer
   const BANDS = { b: [40, 160], m: [300, 2500], h: [3500, 12000] };
+  if (bandsInit) for (const k of ['b', 'm', 'h']) if (Array.isArray(bandsInit[k])) BANDS[k] = bandsInit[k].slice(0, 2);
   const st = {};                     // échelle auto du niveau global
   for (const k of ['l']) st[k] = { floor: null, peak: null, env: 0 };
   // statistiques glissantes : moyenne m, écart moyen d (dB) — constante de temps ≈ 1,5 s
@@ -305,6 +306,16 @@ function SoundAnalyzer(stream, onFrame, acReady) {
   }, 33);
 
   return {
+    /** Nouvelles plages (Hz) : { b: [lo, hi], m: [...], h: [...] } — les statistiques de la bande repartent de zéro. */
+    setBands(nb) {
+      for (const k of ['b', 'm', 'h']) {
+        const v = nb && nb[k];
+        if (!Array.isArray(v) || (v[0] === BANDS[k][0] && v[1] === BANDS[k][1])) continue;
+        BANDS[k] = [v[0], v[1]];
+        LV[k] = mk(); SH[k] = mk(); ENV[k] = 0; PREV[k] = null;
+      }
+    },
+    bands: () => JSON.parse(JSON.stringify(BANDS)),
     stop() {
       clearInterval(timer);
       stream.getTracks().forEach((t) => t.stop());
@@ -399,6 +410,7 @@ function connect() {
     if (d.app !== 'artnetgen-state') return;
     try { ST = JSON.parse(d.data); } catch { return; }
     stAt = d.at ? d.at.toMillis() : Date.now();
+    if (mic && mic.setBands && ST.bands) mic.setBands(ST.bands); // plages de fréquences réglées sur le PC
     syncFromPC();
     pill();
     renderAll();
@@ -671,7 +683,7 @@ async function micStart() {
     $('pvH').style.width = Math.round(f.high * 100) + '%';
     if (f.beats !== lastBeats) { lastBeats = f.beats; const l = $('pLamp'); l.classList.add('on'); setTimeout(() => l.classList.remove('on'), 90); }
     if (mconn && mconn.open) try { mconn.send({ a: [r3(f.lvl), r3(f.bass), r3(f.mid), r3(f.high)], b: f.beats, p: f.bpm, r: r3(f.raw || 0) }); } catch {}
-  }, ac);
+  }, ac, ST && ST.bands ? ST.bands : null);
   try { wake = await navigator.wakeLock.request('screen'); } catch {}
   $('micBtn').classList.add('on'); $('micBtn').textContent = '■ Arrêter l\'écoute';
   micSt('Connexion au PC…');
