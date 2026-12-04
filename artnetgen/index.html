@@ -93,12 +93,12 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
 .zbadge{position:absolute;top:-4px;right:-4px;width:18px;height:18px;border-radius:50%;color:#000;font:700 10px/18px system-ui;text-align:center}
 .mic{width:100%;font-size:16px;padding:16px 0}
 .mic.on{background:#7a1a1a;border-color:#e01818}
-.pvu{display:grid;grid-template-columns:1fr 1fr 1fr 22px;gap:6px;align-items:center;margin:10px 0 4px}
+.pvu{display:grid;grid-template-columns:1fr 1fr 1fr 1fr 22px;gap:6px;align-items:center;margin:10px 0 4px}
 .pvu div{height:12px;background:var(--bg3);border-radius:4px;overflow:hidden}
 .pvu i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2ecc71,#f5c518,#ff4040)}
 .plamp{width:18px;height:18px;border-radius:50%;background:#333;border:1px solid #555}
 .plamp.on{background:var(--acc);box-shadow:0 0 12px var(--acc)}
-.bandrow{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.bandrow{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:8px 0}
 .bandrow button{background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:10px 0;font-weight:700;font-size:13px}
 .bandrow button.on{background:var(--acc);color:#000;border-color:var(--acc)}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#000d;padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%}
@@ -128,14 +128,14 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
     </div>
     <h3>Écoute 🎤</h3>
     <button id="micBtn" class="btn mic">🎤 Écouter la musique</button>
-    <div class="pvu"><div><i id="pvB"></i></div><div><i id="pvM"></i></div><div><i id="pvH"></i></div><b id="pLamp" class="plamp"></b></div>
+    <div class="pvu"><div><i id="pvS"></i></div><div><i id="pvB"></i></div><div><i id="pvM"></i></div><div><i id="pvH"></i></div><b id="pLamp" class="plamp"></b></div>
     <div class="hint" id="micSt">Le micro du téléphone fait réagir les effets « Son 🎤 ». Sur le PC : Écoute → Source « Micro du téléphone ». Garde l'écran allumé et l'appli au premier plan.</div>
     <h3>Master</h3>
     <div class="sl"><label>Master</label><input id="master" type="range" min="0" max="100" value="100"><output id="masterV">100</output></div>
     <h3>Effets</h3>
     <div class="zrow" id="zrow"></div>
     <div class="cur">Effet de <b id="zName">Tous</b> : <b id="fxNow">—</b></div>
-    <div class="bandrow" id="bandRow" hidden><button data-b="bass">Basses</button><button data-b="mid">Médiums</button><button data-b="high">Aigus</button><button data-b="lvl">Volume</button></div>
+    <div class="bandrow" id="bandRow" hidden><button data-b="sub">Sub</button><button data-b="bass">Basses</button><button data-b="mid">Médiums</button><button data-b="high">Aigus</button><button data-b="lvl">Volume</button></div>
     <div class="sl"><label>Vitesse</label><input id="speed" type="range" min="1" max="200" value="20"><output id="speedV">1.00</output></div>
     <div class="sl"><label>Fondu</label><input id="fade" type="range" min="0" max="100" value="10"><output id="fadeV">1.0 s</output></div>
     <div id="colWrap">
@@ -176,123 +176,108 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
 
 <script src="../peerjs.min.js"></script>
 <script>
-// ArtNetGen — analyse du son (micro) : niveau, basses / médiums / aigus, détection des temps forts
-// Même code dans la télécommande téléphone.
+// ArtNetGen — analyse du son (micro / son du PC). Même code dans la télécommande téléphone.
 /**
- * acReady : contexte audio créé AU MOMENT du clic (obligatoire sur iPhone, sinon il reste en pause).
- * L'analyseur est relié à la sortie via un volume à 0 : sans ça, Safari (et parfois Chrome)
- * ne fait pas tourner le graphe et l'analyse ne voit que du silence. On n'entend rien.
+ * Chaîne d'analyse (inspirée de TouchDesigner : analyse → conditionnement → sortie)
+ *  1. Spectre : FFT 2048 points calculée sur le FIL AUDIO dédié (AudioWorklet, cadence régulière).
+ *     Repli automatique sur un AnalyserNode lu 30 fois/s si le navigateur n'a pas d'AudioWorklet.
+ *  2. Bandes Sub / Basses / Médiums / Aigus (plages réglables) : chacune combine
+ *       · sa part du spectre comparée à son habitude (indépendant du volume du morceau),
+ *       · son niveau comparé à son habitude,
+ *       · un bonus d'attaque (montée soudaine), fort sur les aigus.
+ *     « Habitude » = moyenne + écart glissants ; la vitesse d'adaptation = gain automatique (réglable).
+ *  3. Égaliseur 12 bandes (40 Hz → 14 kHz, espacement logarithmique), chacune entre son bruit de fond et ses pics.
+ *  4. Attaques : kick (sub + basses) → « beats » + BPM estimé ; attaques d'aigus (charley, cymbale) → « hiN ».
+ *  5. Énergie brute (dB) : sert au PC pour détecter les breaks et les drops.
+ * Le lissage final (retombée) est fait côté PC, réglable.
  *
- * Méthode :
- *  - FFT 2048 points (≈ 23 Hz par case à 48 kHz) : assez fin pour séparer kick / basse.
- *  - Puissance de chaque bande en linéaire (somme des 10^(dB/10)), puis repassée en dB.
- *  - Niveau global (VU-mètre) : échelle automatique plancher (bruit de fond) / plafond (pics récents).
- *  - Basses / médiums / aigus : on veut qu'elles bougent CHACUNE pour leur propre raison,
- *    pas toutes ensemble avec le volume du morceau. Chaque bande combine :
- *      · sa « part » du spectre (bande − total, en dB) comparée à sa part habituelle
- *        → indépendant du volume : monte quand CETTE bande prend le dessus (kick, charley…)
- *      · son niveau comparé à son niveau habituel (≈ 1,5 s)
- *      · pour les aigus, un bonus d'attaque (montée soudaine) : une charley est très brève.
- *    « Habituel » = moyenne et écart moyen glissants : la valeur vaut ~0,35 en régime normal,
- *    1 quand la bande dépasse son habitude de 2 écarts. Silence → 0 (porte sur le niveau global).
- *  - Temps forts : la puissance des basses dépasse nettement sa moyenne glissante (≈ 1 s)
- *    et est en train de monter, avec 260 ms minimum entre deux temps.
+ * acReady : contexte audio créé AU MOMENT du clic (obligatoire sur iPhone).
+ * Le graphe est relié à la sortie via un volume à 0 (sinon Safari ne le fait pas tourner) : on n'entend rien.
  */
-function SoundAnalyzer(stream, onFrame, acReady, bandsInit) {
+function SoundAnalyzer(stream, onFrame, acReady, cfg) {
   const AC = window.AudioContext || window.webkitAudioContext;
   const ac = acReady || new AC();
   if (ac.state !== 'running') ac.resume().catch(() => {});
   const src = ac.createMediaStreamSource(stream);
-  const an = ac.createAnalyser();
-  an.fftSize = 2048;
-  an.smoothingTimeConstant = 0;     // lissage fait ici, bande par bande
-  an.minDecibels = -110;
-  an.maxDecibels = -10;
   const mute = ac.createGain();
   mute.gain.value = 0;
-  src.connect(an);
-  an.connect(mute);
   mute.connect(ac.destination);
+  const hz = ac.sampleRate / 2048;
+  let stopped = false, mode = 'analyser';
 
-  const fd = new Float32Array(an.frequencyBinCount);
-  const td = new Float32Array(an.fftSize);
-  const hz = ac.sampleRate / an.fftSize;
-  const bandPow = (lo, hi) => {
-    let p = 0;
-    const a = Math.max(1, Math.floor(lo / hz)), b = Math.min(fd.length - 1, Math.ceil(hi / hz));
-    for (let i = a; i <= b; i++) { const v = fd[i]; if (v > -200) p += Math.pow(10, v / 10); }
-    return p;
+  // ---------------------------------------------------------------- réglages
+  const P = { agc: 0.02 };
+  const BANDS = { s: [20, 55], b: [55, 160], m: [300, 2500], h: [3500, 12000] };
+  const applyCfg = (c) => {
+    if (!c) return;
+    const nb = c.bands || c;
+    for (const k of ['s', 'b', 'm', 'h']) if (Array.isArray(nb[k])) BANDS[k] = [nb[k][0], nb[k][1]];
+    if (c.agc) P.agc = c.agc;
   };
-  const toDb = (p) => 10 * Math.log10(p + 1e-12);
+  applyCfg(cfg);
+  const toDb = (p) => 10 * Math.log10(p + 1e-14);
 
-  // Bandes (Hz) — on laisse un trou entre basses et médiums pour mieux les séparer
-  const BANDS = { b: [40, 160], m: [300, 2500], h: [3500, 12000] };
-  if (bandsInit) for (const k of ['b', 'm', 'h']) if (Array.isArray(bandsInit[k])) BANDS[k] = bandsInit[k].slice(0, 2);
-  const st = {};                     // échelle auto du niveau global
-  for (const k of ['l']) st[k] = { floor: null, peak: null, env: 0 };
-  // statistiques glissantes : moyenne m, écart moyen d (dB) — constante de temps ≈ 1,5 s
+  // ---------------------------------------------------------------- états
+  const scale = () => P.agc / 0.02;            // vitesse relative du gain automatique
+  const mkN = () => ({ floor: null, peak: null });
+  const normFP = (s, db) => {                  // plancher (bruit de fond) / plafond (pics récents)
+    if (s.floor === null) { s.floor = db; s.peak = db + 15; }
+    s.floor = db < s.floor ? db : s.floor + 0.035 * scale();
+    s.peak = db > s.peak ? db : s.peak - 0.05 * scale();
+    if (s.peak < s.floor + 15) s.peak = s.floor + 15;
+    return Math.min(1, Math.max(0, (db - s.floor - 3) / (s.peak - s.floor - 3)));
+  };
   const mk = () => ({ m: null, d: 3 });
-  const LV = { b: mk(), m: mk(), h: mk() }, SH = { b: mk(), m: mk(), h: mk() };
-  const ENV = { b: 0, m: 0, h: 0 }, PREV = { b: null, m: null, h: null };
-  const rel = (o, x) => {
+  const rel = (o, x) => {                      // position par rapport à l'habitude (≈0,33 = normal, 1 = +2 écarts)
     if (o.m === null) o.m = x;
     const dv = x - o.m;
-    o.m += 0.02 * dv;
-    o.d += 0.02 * (Math.abs(dv) - o.d);
+    o.m += P.agc * dv;
+    o.d += P.agc * (Math.abs(dv) - o.d);
     if (o.d < 1) o.d = 1;
-    return (x - (o.m - o.d)) / (3 * o.d); // ≈0,33 à la moyenne, 1 à +2 écarts, 0 à −1 écart
+    return (x - (o.m - o.d)) / (3 * o.d);
   };
-  const norm = (k, db) => {
-    const s = st[k];
-    if (s.floor === null) { s.floor = db; s.peak = db + 15; }
-    // plancher : descend tout de suite, remonte lentement (≈ 1 dB/s) → suit le bruit de fond
-    s.floor = db < s.floor ? db : s.floor + 0.035;
-    // plafond : monte tout de suite, redescend lentement (≈ 1,5 dB/s) → suit les pics récents
-    s.peak = db > s.peak ? db : s.peak - 0.05;
-    if (s.peak < s.floor + 15) s.peak = s.floor + 15;
-    const v = Math.min(1, Math.max(0, (db - s.floor - 3) / (s.peak - s.floor - 3))); // 3 dB de marge anti-bruit
-    s.env = Math.max(v, s.env * 0.8); // attaque immédiate, retombée ≈ 150 ms
-    return s.env;
-  };
-
-  let bMean = 0, bVar = 0, bPrev = 0, lastBeat = 0, beats = 0, bpm = 0;
+  const LVL = { s: mkN() };
+  const LV = { s: mk(), b: mk(), m: mk(), h: mk() }, SH = { s: mk(), b: mk(), m: mk(), h: mk() };
+  const ENV = { s: 0, b: 0, m: 0, h: 0 }, PREV = { s: null, b: null, m: null, h: null };
+  const EQN = 12, EQE = Array.from({ length: EQN + 1 }, (_, i) => 40 * Math.pow(14000 / 40, i / EQN));
+  const EQS = Array.from({ length: EQN }, mkN), EQV = new Array(EQN).fill(0);
+  let kMean = 0, kVar = 0, kPrev = 0, lastBeat = 0, beats = 0, bpm = 0;
+  let hMean = 0, hVar = 0, hPrev = 0, lastHi = 0, hiN = 0;
   const iv = [];
-  const timer = setInterval(() => {
-    an.getFloatFrequencyData(fd);
-    an.getFloatTimeDomainData(td);
-    let rms = 0;
-    for (let i = 0; i < td.length; i++) rms += td[i] * td[i];
-    rms = Math.sqrt(rms / td.length);
 
-    const pB = bandPow(...BANDS.b), pM = bandPow(...BANDS.m), pH = bandPow(...BANDS.h);
-    const lvl = norm('l', toDb(rms * rms));
-    const gate = Math.min(1, lvl / 0.08);            // silence ou bruit de fond → bandes à 0
-    const dTot = toDb(pB + pM + pH);
+  // ---------------------------------------------------------------- une image de spectre
+  function frame(pw, rms) {
+    if (stopped) return;
+    const bp = (lo, hi) => {
+      let p = 0;
+      const a = Math.max(1, Math.floor(lo / hz)), b = Math.min(pw.length - 1, Math.ceil(hi / hz));
+      for (let i = a; i <= b; i++) p += pw[i];
+      return p;
+    };
+    const pS = bp(...BANDS.s), pB = bp(...BANDS.b), pM = bp(...BANDS.m), pH = bp(...BANDS.h);
+    const lvl = normFP(LVL.s, toDb(rms * rms));
+    const gate = Math.min(1, lvl / 0.08);
+    const dTot = toDb(pS + pB + pM + pH);
     const band = (k, p, attackW) => {
       const db = toDb(p);
-      const shape = rel(SH[k], db - dTot);           // part de la bande dans le spectre
-      const level = rel(LV[k], db);                  // niveau de la bande / son habitude
-      let v = 0.55 * shape + 0.45 * level;
-      if (attackW && PREV[k] !== null) v += attackW * Math.max(0, (db - PREV[k]) / (2 * LV[k].d)); // attaque
+      let v = 0.55 * rel(SH[k], db - dTot) + 0.45 * rel(LV[k], db);
+      if (attackW && PREV[k] !== null) v += attackW * Math.max(0, (db - PREV[k]) / (2 * LV[k].d));
       PREV[k] = db;
       v = Math.min(1, Math.max(0, v)) * gate;
-      ENV[k] = Math.max(v, ENV[k] * 0.78);           // attaque immédiate, retombée ≈ 130 ms
+      ENV[k] = Math.max(v, ENV[k] * 0.6);     // retombée courte : le lissage réglable est fait côté PC
       return ENV[k];
     };
-    const out = { lvl, bass: band('b', pB, 0.15), mid: band('m', pM, 0), high: band('h', pH, 0.45) };
+    const out = { lvl, sub: band('s', pS, 0.1), bass: band('b', pB, 0.15), mid: band('m', pM, 0), high: band('h', pH, 0.45) };
+    for (let k = 0; k < EQN; k++) EQV[k] = normFP(EQS[k], toDb(bp(EQE[k], EQE[k + 1]))) * gate;
 
-    // Temps fort sur les basses : moyenne + écart-type glissants (≈ 1 s)
     const now = performance.now();
-    const dev = pB - bMean;
-    bMean += 0.06 * dev;
-    bVar = 0.94 * (bVar + 0.06 * dev * dev);
-    const sd = Math.sqrt(bVar);
-    const rising = pB > bPrev;
-    bPrev = pB;
-    if (rising && pB > bMean * 1.4 && pB > bMean + 1.2 * sd && out.bass > 0.35 && now - lastBeat > 260) {
+    // Kick : sub + basses nettement au-dessus de leur moyenne glissante, en montée, 260 ms mini entre deux
+    const pK = pS + pB, dK = pK - kMean;
+    kMean += 0.06 * dK; kVar = 0.94 * (kVar + 0.06 * dK * dK);
+    const kRise = pK > kPrev; kPrev = pK;
+    if (kRise && pK > kMean * 1.4 && pK > kMean + 1.2 * Math.sqrt(kVar) && Math.max(out.bass, out.sub) > 0.35 && now - lastBeat > 260) {
       if (lastBeat && now - lastBeat < 1500) { iv.push(now - lastBeat); if (iv.length > 12) iv.shift(); }
-      lastBeat = now;
-      beats++;
+      lastBeat = now; beats++;
       if (iv.length >= 4) {
         const s = [...iv].sort((a, b) => a - b), med = s[s.length >> 1];
         let b = 60000 / med;
@@ -301,23 +286,63 @@ function SoundAnalyzer(stream, onFrame, acReady, bandsInit) {
         bpm = Math.round(b);
       }
     }
+    // Attaques d'aigus (charley, cymbales)
+    const dH = pH - hMean;
+    hMean += 0.08 * dH; hVar = 0.92 * (hVar + 0.08 * dH * dH);
+    const hRise = pH > hPrev; hPrev = pH;
+    if (hRise && pH > hMean * 1.8 && pH > hMean + 1.5 * Math.sqrt(hVar) && out.high > 0.4 && now - lastHi > 90) { lastHi = now; hiN++; }
+
     if (ac.state !== 'running') ac.resume().catch(() => {});
-    onFrame({ ...out, beats, bpm, raw: rms, state: ac.state });
+    onFrame({ ...out, eq: EQV.slice(), beats, hiN, bpm, e: toDb(rms * rms), raw: rms, mode, state: ac.state });
+  }
+
+  // ---------------------------------------------------------------- source A : AnalyserNode (repli)
+  const an = ac.createAnalyser();
+  an.fftSize = 2048; an.smoothingTimeConstant = 0; an.minDecibels = -120; an.maxDecibels = -10;
+  src.connect(an); an.connect(mute);
+  const fd = new Float32Array(an.frequencyBinCount), td = new Float32Array(an.fftSize), pw = new Float32Array(an.frequencyBinCount);
+  let timer = setInterval(() => {
+    an.getFloatFrequencyData(fd);
+    an.getFloatTimeDomainData(td);
+    let r = 0;
+    for (let i = 0; i < td.length; i++) r += td[i] * td[i];
+    for (let i = 0; i < fd.length; i++) pw[i] = fd[i] > -200 ? Math.pow(10, fd[i] / 10) : 0;
+    frame(pw, Math.sqrt(r / td.length));
   }, 33);
 
+  // ---------------------------------------------------------------- source B : AudioWorklet (fil audio dédié)
+  let node = null;
+  if (ac.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
+    ac.audioWorklet.addModule(SoundAnalyzer.workletUrl || 'audio-worklet.js').then(() => {
+      if (stopped) return;
+      node = new AudioWorkletNode(ac, 'agn-fft', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+      node.port.onmessage = (e) => frame(e.data.p, e.data.r);
+      src.connect(node); node.connect(mute);
+      clearInterval(timer); timer = null;
+      try { src.disconnect(an); } catch { /* */ }
+      mode = 'worklet';
+    }).catch(() => { /* on garde l'AnalyserNode */ });
+  }
+
   return {
-    /** Nouvelles plages (Hz) : { b: [lo, hi], m: [...], h: [...] } — les statistiques de la bande repartent de zéro. */
-    setBands(nb) {
-      for (const k of ['b', 'm', 'h']) {
-        const v = nb && nb[k];
+    setBands(nb) { this.setConfig({ bands: nb }); },
+    /** { bands: {s,b,m,h}, agc } — une bande dont la plage change repart de zéro. */
+    setConfig(c) {
+      if (!c) return;
+      if (c.agc) P.agc = c.agc;
+      const nb = c.bands;
+      if (nb) for (const k of ['s', 'b', 'm', 'h']) {
+        const v = nb[k];
         if (!Array.isArray(v) || (v[0] === BANDS[k][0] && v[1] === BANDS[k][1])) continue;
         BANDS[k] = [v[0], v[1]];
         LV[k] = mk(); SH[k] = mk(); ENV[k] = 0; PREV[k] = null;
       }
     },
-    bands: () => JSON.parse(JSON.stringify(BANDS)),
+    get mode() { return mode; },
     stop() {
-      clearInterval(timer);
+      stopped = true;
+      if (timer) clearInterval(timer);
+      if (node) try { node.port.onmessage = null; node.disconnect(); } catch { /* */ }
       stream.getTracks().forEach((t) => t.stop());
       try { ac.close(); } catch { /* */ }
     }
@@ -410,7 +435,7 @@ function connect() {
     if (d.app !== 'artnetgen-state') return;
     try { ST = JSON.parse(d.data); } catch { return; }
     stAt = d.at ? d.at.toMillis() : Date.now();
-    if (mic && mic.setBands && ST.bands) mic.setBands(ST.bands); // plages de fréquences réglées sur le PC
+    if (mic && mic.setConfig && ST.bands) mic.setConfig({ bands: ST.bands, agc: ST.agc }); // réglages d'analyse faits sur le PC
     syncFromPC();
     pill();
     renderAll();
@@ -678,12 +703,17 @@ async function micStart() {
   mic = SoundAnalyzer(st, (f) => {
     frames++;
     if ((f.raw || 0) > 0.002) heard++;
+    $('pvS').style.width = Math.round(f.sub * 100) + '%';
     $('pvB').style.width = Math.round(f.bass * 100) + '%';
     $('pvM').style.width = Math.round(f.mid * 100) + '%';
     $('pvH').style.width = Math.round(f.high * 100) + '%';
     if (f.beats !== lastBeats) { lastBeats = f.beats; const l = $('pLamp'); l.classList.add('on'); setTimeout(() => l.classList.remove('on'), 90); }
-    if (mconn && mconn.open) try { mconn.send({ a: [r3(f.lvl), r3(f.bass), r3(f.mid), r3(f.high)], b: f.beats, p: f.bpm, r: r3(f.raw || 0) }); } catch {}
-  }, ac, ST && ST.bands ? ST.bands : null);
+    // v : niveau, sub, basses, médiums, aigus · q : égaliseur 12 bandes (0–100) · b : coups · h : attaques d'aigus · e : énergie (dB)
+    if (mconn && mconn.open) try {
+      mconn.send({ v: [r3(f.lvl), r3(f.sub), r3(f.bass), r3(f.mid), r3(f.high)], q: f.eq.map((x) => Math.round(x * 100)),
+        b: f.beats, h: f.hiN, p: f.bpm, e: Math.round(f.e * 10) / 10, r: r3(f.raw || 0) });
+    } catch {}
+  }, ac, ST && ST.bands ? { bands: ST.bands, agc: ST.agc } : null);
   try { wake = await navigator.wakeLock.request('screen'); } catch {}
   $('micBtn').classList.add('on'); $('micBtn').textContent = '■ Arrêter l\'écoute';
   micSt('Connexion au PC…');
@@ -697,7 +727,7 @@ function micStop() {
   if (wake) try { wake.release(); } catch {}
   wake = null;
   $('micBtn').classList.remove('on'); $('micBtn').textContent = '🎤 Écouter la musique';
-  ['pvB', 'pvM', 'pvH'].forEach((id) => { $(id).style.width = '0'; });
+  ['pvS', 'pvB', 'pvM', 'pvH'].forEach((id) => { $(id).style.width = '0'; });
   micSt('Écoute arrêtée.');
 }
 $('micBtn').onclick = () => (mic ? micStop() : micStart());
