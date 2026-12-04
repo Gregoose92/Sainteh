@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="ArtNetGen">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icon-180.png">
-<title>ArtNetGen · Télécommande</title>
+<title>ArtNetGen · Télécommande light</title>
 <style>
 :root{--bg:#141416;--bg2:#222226;--bg3:#2e2e34;--line:#3c3c44;--fg:#e4e4e8;--mute:#8a8a92;--acc:#ff8c00;--ok:#2ecc71;--red:#e01818}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -120,6 +120,13 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
 .bandrow{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:8px 0}
 .bandrow button{background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:10px 0;font-weight:700;font-size:13px}
 .bandrow button.on{background:var(--acc);color:#000;border-color:var(--acc)}
+#choose{padding:28px 18px;display:flex;flex-direction:column;gap:12px}
+#choose[hidden]{display:none}
+.vbtn{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;background:var(--bg2);border:2px solid var(--line);border-radius:14px;padding:18px 16px}
+.vbtn b{font-size:19px}.vbtn span{color:var(--mute);font-size:13px;line-height:1.35}
+.vbtn:active{border-color:var(--acc)}
+.keep{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;margin-top:4px}
+.keep input{width:20px;height:20px}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#000d;padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%}
 .toast.on{opacity:1}
 </style>
@@ -130,6 +137,13 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
   <div id="pill" class="pill">…</div>
 </header>
 
+<!-- Choix de la version (après scan du QR code) -->
+<div id="choose" hidden>
+  <h3>Quelle télécommande ?</h3>
+  <button id="chFull" class="vbtn"><b>🖥 Version complète</b><span>L'écran du PC en direct, toutes les fonctions. Idéal sur tablette.</span></button>
+  <button id="chLight" class="vbtn"><b>📱 Version light</b><span>Commandes essentielles, gros boutons. Idéal sur téléphone.</span></button>
+  <label class="keep"><input type="checkbox" id="chKeep"> Toujours ce choix sur cet appareil</label>
+</div>
 <!-- Appairage -->
 <div id="pair" hidden>
   <h3>Relier au PC</h3>
@@ -192,6 +206,7 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
   <button data-p="live" class="on"><b>◉</b>Live</button>
   <button data-p="mem"><b>▤</b>Mémoires</button>
   <button data-p="fx"><b>●</b>Projecteurs</button>
+  <button id="toFull"><b>🖥</b>Complète</button>
   <button id="unpair"><b>⚙</b>Code</button>
 </nav>
 <div id="toast" class="toast"></div>
@@ -417,8 +432,25 @@ const show = (c) => c.replace(/(.{4})(?=.)/g, '$1-');
 const PRESETS = ['#ff0000','#ff8000','#ffd000','#00ff00','#00ffff','#0000ff','#8000ff','#ff00ff','#ffc880','#ffffff'];
 const MEM = 16;
 
-let code = clean(location.hash.slice(1)) || (() => { try { return localStorage.getItem('agr-code') || ''; } catch { return ''; } })();
+const HASH = location.hash.slice(1);
+const fromLight = HASH === 'light';                    // retour depuis la version complète
+const scanned = !fromLight && clean(HASH).length === 16; // arrivée par le QR code
+let code = (scanned ? clean(HASH) : '') || (() => { try { return localStorage.getItem('agr-code') || ''; } catch { return ''; } })();
 if (location.hash) history.replaceState(null, '', location.pathname); // le code ne reste pas dans l'adresse
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {} };
+if (code) lsSet('agr-code', code);
+// Choix de la version : demandé à chaque scan du QR code (sauf « toujours ce choix »)
+function chooseVersion() {
+  const fixed = lsGet('agr-mode-fixed');
+  if (fixed === 'full') { location.replace('complet/'); return true; }
+  if (fixed === 'light') return false;
+  $('choose').hidden = false;
+  return true;
+}
+$('chFull').onclick = () => { if ($('chKeep').checked) lsSet('agr-mode-fixed', 'full'); location.href = 'complet/'; };
+$('chLight').onclick = () => { if ($('chKeep').checked) lsSet('agr-mode-fixed', 'light'); $('choose').hidden = true; connect(); };
+$('toFull').onclick = () => { lsSet('agr-mode-fixed', null); location.href = 'complet/'; };
 
 function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2200); }
 
@@ -847,7 +879,7 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 // ------------------------------------------------------------------ démarrage
-if (code.length === 16) connect(); else showPair();
+if (code.length !== 16) showPair(); else if (!((scanned || lsGet('agr-mode-fixed')) && chooseVersion())) connect();
 </script>
 </body>
 </html>

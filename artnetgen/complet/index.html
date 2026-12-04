@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1c1c1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ArtNetGen">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../icon-180.png">
+<title>ArtNetGen · Version complète</title>
+<style>
+:root{--bg:#1c1c1e;--bg3:#2e2e34;--line:#3c3c44;--fg:#e4e4e8;--mute:#8a8a92;--acc:#ff8c00;--ok:#2ecc71}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:15px -apple-system,system-ui,"Segoe UI",sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+#bar{display:flex;align-items:center;gap:8px;padding:4px 10px;background:#141416;border-bottom:1px solid var(--line);flex:none;font-size:13px}
+.brand{font-weight:800;letter-spacing:2px}.brand span{color:var(--acc)}
+.pill{padding:3px 9px;border-radius:10px;background:var(--bg3);color:var(--mute);white-space:nowrap}
+.pill.ok{color:var(--ok)}.pill.bad{color:var(--acc)}
+#bar .sp{flex:1}
+#bar a,#bar button{background:var(--bg3);border:1px solid var(--line);border-radius:8px;color:var(--fg);font:600 13px inherit;padding:5px 10px;text-decoration:none}
+#stage{flex:1;position:relative;overflow:hidden}
+#app{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:var(--bg)}
+#wait{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--mute);text-align:center;padding:20px;background:var(--bg)}
+#wait b{color:var(--fg);font-size:18px}
+.spin{width:34px;height:34px;border-radius:50%;border:3px solid var(--bg3);border-top-color:var(--acc);animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+#pair{position:fixed;inset:0;background:#141416;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;z-index:20}
+#pair.on{display:flex}
+#pair input{width:min(420px,100%);font:700 20px ui-monospace,Consolas,monospace;letter-spacing:2px;text-transform:uppercase;text-align:center;background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:14px;color:var(--fg)}
+#pair button{width:min(420px,100%);padding:14px;border-radius:10px;border:none;background:var(--acc);color:#000;font:800 16px inherit}
+.hint{color:var(--mute);font-size:13px;line-height:1.4;max-width:520px}
+</style>
+</head>
+<body>
+<div id="bar">
+  <div class="brand">ARTNET<span>GEN</span></div>
+  <div id="pill" class="pill">…</div>
+  <div class="sp"></div>
+  <button id="bSize" title="Taille de l'interface">A−</button>
+  <a href="../#light" id="bLight">📱 Version light</a>
+</div>
+<div id="stage">
+  <iframe id="app" title="ArtNet Generator"></iframe>
+  <div id="wait"><div class="spin"></div><b id="waitT">Connexion au PC…</b><div class="hint" id="waitH">Sur le PC : ArtNet Generator ouvert (v2.0 ou plus), « Piloter depuis le téléphone » coché.</div></div>
+</div>
+<div id="pair"><b>Relier au PC</b><div class="hint">Dans ArtNet Generator : coche « Piloter depuis le téléphone » et scanne le QR code, ou tape le code.</div>
+  <input id="pairCode" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="pairGo">Relier</button></div>
+
+<script src="../../peerjs.min.js"></script>
+<script>
+'use strict';
+/* Version complète : la même interface que sur le PC, qui tourne ICI (preview calculée sur la tablette).
+   Le PC envoie une fois le code de son interface + son état ; ensuite seuls des gestes et de petits états
+   circulent en direct (WebRTC). Aucun flux vidéo, rien par Firebase. */
+const $ = (id) => document.getElementById(id);
+const clean = (s) => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {} };
+function pill(t, c) { $('pill').textContent = t; $('pill').className = 'pill ' + (c || ''); }
+function wait(t, h) { $('wait').style.display = t ? 'flex' : 'none'; if (t) { $('waitT').textContent = t; if (h !== undefined) $('waitH').textContent = h; } }
+
+let code = clean(location.hash.slice(1)) || lsGet('agr-code') || '';
+if (location.hash) history.replaceState(null, '', location.pathname);
+$('pairGo').onclick = () => {
+  const c = clean($('pairCode').value);
+  if (c.length !== 16) { alert('Le code fait 16 caractères'); return; }
+  code = c; lsSet('agr-code', code); $('pair').classList.remove('on'); connect();
+};
+$('bLight').onclick = () => lsSet('agr-mode-fixed', null); // sinon « toujours la complète » renverrait ici
+
+// ------------------------------------------------------------------ pont entre l'interface (iframe) et le PC
+let conn = null, peer = null, retryT = 0, files = null, ver = '';
+const BR = window.AGN_BRIDGE = {
+  snap: null, stats: null, onMsg: null,
+  send(o) { if (conn && conn.open) try { conn.send(o); } catch {} },
+  ready() { wait(''); pill('● PC relié' + (ver ? ' · v' + ver : ''), 'ok'); },
+  // Remplace les fonctions « réseau » du PC : ici on n'émet rien, c'est le PC qui émet
+  artnet: {
+    nics: async () => [],
+    start: async () => ({ ok: true, port: 'PC' }),
+    stop: async () => true,
+    stats: async () => BR.stats || { packets: 0 },
+    frame: () => {},
+    exportPatch: async (json) => {                 // le fichier se télécharge sur la tablette
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+      a.download = 'patch-artnetgen.json'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      return true;
+    },
+    importPatch: () => new Promise((res) => {      // fichier choisi sur la tablette, puis envoyé au PC
+      const i = document.createElement('input');
+      i.type = 'file'; i.accept = '.json,application/json';
+      i.onchange = () => { const f = i.files[0]; if (!f) return res(null); f.text().then(res, () => res(null)); };
+      i.click();
+    })
+  }
+};
+
+/** Construit l'interface du PC dans l'iframe : état écrit dans le stockage, code inclus dans la page. */
+function build(snap) {
+  BR.snap = snap;
+  for (const [k, v] of Object.entries(snap.st || {})) lsSet(k, v);
+  lsSet('artnetgen.remote', JSON.stringify({ on: false, code: '' }));   // la tablette ne fait pas télécommande elle-même
+  const js = (n) => (files[n] || '').replace(/<\/script/gi, '<\\/script');
+  let h = files['index.html'];
+  h = h.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/i, '')
+    .replace(/<link rel="stylesheet" href="style.css">/, () => '<style>' + files['style.css'] + '</style>')
+    .replace(/<script src="(qrcode|peerjs\.min|remote\.bundle)\.js"><\/script>\s*/g, '');
+  const shim = '<script>window.AGN_MIRROR=true;window.artnet=parent.AGN_BRIDGE.artnet;' +
+    'window.Remote={start(){},stop(){},pushState(){}};' +
+    'window.qrcode=function(){return{addData(){},make(){},createSvgTag(){return""}}};<\/script>';
+  h = h.replace('<script src="audio.js"><\/script>', () => shim + '<script>' + js('audio.js') + '<\/script>')
+    .replace('<script src="engine.js"><\/script>', () => '<script>' + js('engine.js') + '<\/script>')
+    .replace('<script src="ui.js"><\/script>', () => '<script>' + js('ui.js') +
+      '\n;parent.AGN_BRIDGE.onMsg=(d)=>mrRecv(d,null);<\/script>');
+  BR.onMsg = null;
+  $('app').srcdoc = h;
+  fit();
+}
+
+// ------------------------------------------------------------------ taille : l'interface du PC fait ≥ 1100 px de large
+let scaleMin = +(lsGet('agr-full-w') || 1100);
+function fit() {
+  const st = $('stage'), W = st.clientWidth, H = st.clientHeight;
+  const w = Math.max(scaleMin, W), k = W / w;
+  const f = $('app');
+  f.style.width = w + 'px'; f.style.height = (H / k) + 'px'; f.style.transform = `scale(${k})`;
+  $('bSize').textContent = scaleMin > 1100 ? 'A+' : 'A−';
+}
+addEventListener('resize', () => setTimeout(fit, 60));
+$('bSize').onclick = () => { scaleMin = scaleMin > 1100 ? 1100 : 1366; lsSet('agr-full-w', scaleMin); fit(); };
+
+// ------------------------------------------------------------------ liaison
+function retry(ms) { clearTimeout(retryT); retryT = setTimeout(connect, ms || 3000); }
+function connect() {
+  if (!code) { $('pair').classList.add('on'); return; }
+  lsSet('agr-code', code);
+  if (typeof Peer === 'undefined') { wait('Liaison directe indisponible sur ce navigateur', ''); return; }
+  if (conn) try { conn.close(); } catch {}
+  if (peer) try { peer.destroy(); } catch {}
+  pill('Connexion…', 'bad');
+  if (!BR.snap) wait('Connexion au PC…');
+  const p = new Peer();
+  peer = p;
+  p.on('open', () => {
+    const c = p.connect('agn-full-' + code.toLowerCase(), { reliable: true, serialization: 'json' });
+    conn = c;
+    c.on('open', () => pill('● PC relié', 'ok'));
+    const parts = {};
+    c.on('data', (d) => {
+      if (!d || typeof d !== 'object') return;
+      if (d.t === 'big') {                                  // message découpé : on recolle les morceaux
+        const P = parts[d.id] || (parts[d.id] = { n: d.n, got: 0, s: [] });
+        if (P.s[d.i] === undefined) { P.s[d.i] = d.s; P.got++; }
+        if (P.got < P.n) { if (P.n > 4) wait('Réception de l\'interface… ' + Math.round(100 * P.got / P.n) + ' %', ''); return; }
+        delete parts[d.id];
+        try { d = JSON.parse(P.s.join('')); } catch { return; }
+      }
+      if (d.t === 'files') { files = d.f; ver = d.ver || ''; }
+      else if (d.t === 'state') { if (files) build(d.snap); }
+      else if (BR.onMsg) BR.onMsg(d);
+    });
+    c.on('close', () => { if (conn !== c) return; pill('Liaison perdue — nouvel essai…', 'bad'); retry(2500); });
+    c.on('error', () => retry(3000));
+  });
+  p.on('error', (e) => {
+    if (peer !== p) return;
+    if (e.type === 'peer-unavailable') { pill('PC introuvable', 'bad'); if (!BR.snap) wait('PC introuvable', 'Ouvre ArtNet Generator (v2.0 ou plus) sur le PC et coche « Piloter depuis le téléphone ». Nouvel essai automatique…'); retry(4000); }
+    else { pill('⚠ ' + e.type, 'bad'); retry(4000); }
+  });
+}
+// retour au premier plan (iPad mis en veille) : on se reconnecte, le PC renvoie son état
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (!conn || !conn.open)) connect(); });
+
+fit();
+connect();
+</script>
+</body>
+</html>
