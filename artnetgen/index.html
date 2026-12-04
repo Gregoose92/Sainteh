@@ -90,7 +90,26 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
 #colWrap.off{display:none}
 .zas{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px}
 .zas button{background:var(--bg3);border:2px solid var(--line);border-radius:10px;padding:9px 0;font-weight:700;font-size:12px}
-.zbadge{position:absolute;top:-4px;right:-4px;width:18px;height:18px;border-radius:50%;color:#000;font:700 10px/18px system-ui;text-align:center}
+.fx{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}
+.dot{width:70px;height:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.dot .zp{padding:1px 8px;border-radius:9px;font:800 14px/18px system-ui;color:#000;border:1.5px solid #000c}
+.dot .zp.none{background:#28282cdd;color:#ddd}
+.dot .ad{font:700 11px ui-monospace,Consolas,monospace;color:#fff;text-shadow:0 0 3px #000,0 0 2px #000,0 0 1px #000}
+.fxi .ty{font-size:10px;color:var(--mute);margin-top:-3px}
+.fxi.out .dot{opacity:.35}
+.fxi.out>div{opacity:.5}
+.zsel{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
+.zsel button{background:var(--bg2);border:2px solid var(--line);border-radius:10px;padding:7px 2px;font-weight:700;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:1px}
+.zsel button small{font-weight:400;font-size:10px;color:var(--mute)}
+.zsel button.on{background:#3a2608}
+.selbar{display:flex;align-items:center;gap:8px;margin:-4px 0 12px;font-size:13px;color:var(--mute)}
+.selbar b{color:var(--acc)}
+.selbar button{margin-left:auto;padding:7px 12px;border-radius:9px}
+.mini{display:flex;flex-wrap:wrap;gap:5px;margin:-2px 0 10px;align-items:center}
+.mini i{width:16px;height:16px;border-radius:50%;border:2px solid #46464c;background:#2a2a2e;opacity:.35}
+.mini i.in{opacity:1}
+.mini i.s{box-shadow:0 0 0 2px #fff,0 0 8px 2px #ff8c00}
+.mini span{font-size:11px;color:var(--mute);margin-left:4px}
 .mic{width:100%;font-size:16px;padding:16px 0}
 .mic.on{background:#7a1a1a;border-color:#e01818}
 .pvu{display:grid;grid-template-columns:1fr 1fr 1fr 1fr 22px;gap:6px;align-items:center;margin:10px 0 4px}
@@ -134,6 +153,7 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
     <div class="sl"><label>Master</label><input id="master" type="range" min="0" max="100" value="100"><output id="masterV">100</output></div>
     <h3>Effets</h3>
     <div class="zrow" id="zrow"></div>
+    <div class="mini" id="mini"></div>
     <div class="cur">Effet de <b id="zName">Tous</b> : <b id="fxNow">—</b></div>
     <div class="bandrow" id="bandRow" hidden><button data-b="sub">Sub</button><button data-b="bass">Basses</button><button data-b="mid">Médiums</button><button data-b="high">Aigus</button><button data-b="lvl">Volume</button></div>
     <div class="sl"><label>Vitesse</label><input id="speed" type="range" min="1" max="200" value="20"><output id="speedV">1.00</output></div>
@@ -153,7 +173,9 @@ input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-rad
 
   <!-- PROJECTEURS -->
   <section class="page" id="p-fx">
-    <div class="grid2" style="margin-bottom:12px"><button id="fxAll" class="btn">Tout sélectionner</button><button id="fxNone" class="btn">Désélectionner</button></div>
+    <div class="hint" style="margin-bottom:6px">Sélectionner par zone :</div>
+    <div class="zsel" id="zsel"></div>
+    <div class="selbar" id="selbar"></div>
     <div id="fx" class="fx"></div>
     <div id="sheet" class="sheet hidden">
       <div class="top"><span id="sheetT"></span><button id="sheetX">✕</button></div>
@@ -503,6 +525,7 @@ function renderAll() { renderLive(); renderMems(); renderFx(); }
 
 function renderLive() {
   renderZones();
+  renderMini();
   if (!recently('fade')) $('fade').value = Math.round(CTL.fade * 10);
   $('fadeV').textContent = CTL.fade ? (+CTL.fade).toFixed(1) + ' s' : 'aucun';
   if (!recently('master')) { $('master').value = Math.round(CTL.master * 100); }
@@ -583,20 +606,65 @@ function renderMems() {
   });
 }
 
+/** Zone d'un projo (un changement fait sur le téléphone l'emporte tant que le PC ne l'a pas renvoyé). */
+function fxZone(i) {
+  const p = CTL.fx[i];
+  if (p && p.z !== undefined && Date.now() - p.t < 3000) return p.z;
+  return (ST && ST.fx[i] && ST.fx[i].z) || 0;
+}
+const inZone = (i, z) => z === -1 || fxZone(i) === z;
+const zoneSet = (z) => (ST ? ST.fx : []).map((_, i) => i).filter((i) => inZone(i, z));
+const sameSet = (a) => a.length === sel.size && a.every((i) => sel.has(i));
+
 function renderFx() {
   const box = $('fx');
   const list = ST ? ST.fx : [];
-  if (!list.length) { box.innerHTML = '<div class="empty" style="grid-column:1/-1">Aucun projecteur dans la liste du PC.</div>'; $('sheet').classList.add('hidden'); return; }
+  renderMini();
+  if (!list.length) {
+    box.innerHTML = '<div class="empty" style="grid-column:1/-1">Aucun projecteur dans la liste du PC.</div>';
+    $('zsel').innerHTML = ''; $('selbar').innerHTML = ''; $('sheet').classList.add('hidden'); return;
+  }
+  // Choix par zone (comme un clic sur une zone dans l'appli PC)
+  const cnt = [0, 0, 0, 0, 0];
+  list.forEach((_, i) => cnt[fxZone(i)]++);
+  const chip = (z, label, n) => {
+    const on = n > 0 && sameSet(zoneSet(z));
+    return `<button data-z="${z}" class="${on ? 'on' : ''}" style="border-color:${on ? zcol(z) : 'var(--line)'}"${n ? '' : ' disabled'}>` +
+      `<span style="color:${z > 0 ? zcol(z) : z === -1 ? '#fff' : 'var(--fg)'}">● ${label}</span><small>${n} projo${n > 1 ? 's' : ''}</small></button>`;
+  };
+  $('zsel').innerHTML = chip(-1, 'Tous', list.length) + [1, 2, 3, 4].map((z) => chip(z, 'Zone ' + z, cnt[z])).join('') + chip(0, 'Hors zone', cnt[0]);
+  // Résumé de la sélection
+  if (sel.size) {
+    const by = [0, 0, 0, 0, 0];
+    for (const i of sel) if (list[i]) by[fxZone(i)]++;
+    const parts = [1, 2, 3, 4, 0].filter((z) => by[z]).map((z) => `<span style="color:${z ? zcol(z) : 'var(--mute)'}">${z ? 'Z' + z : 'hors zone'} ×${by[z]}</span>`);
+    $('selbar').innerHTML = `<span><b>${sel.size}</b> sélectionné${sel.size > 1 ? 's' : ''} · ${parts.join(' · ')}</span><button class="btn" data-a="none">Désélectionner</button>`;
+  } else $('selbar').innerHTML = '<span>Touchez des projos ou une zone pour les sélectionner.</span>';
+
   box.innerHTML = list.map((f, i) => {
     const pend = CTL.fx[i] && Date.now() - CTL.fx[i].t < 3000 ? CTL.fx[i] : null; // réglage local pas encore revenu
-    const c = pend ? pend.c : f.c, d = pend ? pend.d : f.d;
-    const style = c ? `background:${c};opacity:${0.25 + 0.75 * d / 100}` : `opacity:${0.25 + 0.75 * d / 100}`;
-    const zb = f.z ? `<span class="zbadge" style="background:${zcol(f.z)}">${f.z}</span>` : '';
-    return `<div class="fxi${sel.has(i) ? ' sel' : ''}" data-i="${i}"><div class="dot${c ? '' : ' eff'}" style="${style}">${zb}</div>` +
-      `<div>${esc(f.n)}</div><div class="dim">${d < 100 ? d + ' %' : ''}</div></div>`;
+    const c = pend ? pend.c : f.c, d = pend ? pend.d : f.d, z = fxZone(i);
+    const style = c ? `background:${c};opacity:${0.35 + 0.65 * d / 100}` : `opacity:${0.35 + 0.65 * d / 100}`;
+    const [u, a] = String(f.p || '').split('.');
+    const zp = `<span class="zp${z ? '' : ' none'}" style="${z ? 'background:' + zcol(z) : ''}">${z ? 'Z' + z : 'Tous'}</span>`;
+    const ad = u ? `<span class="ad">U${u}·${String(a).padStart(3, '0')}</span>` : '';
+    return `<div class="fxi${sel.has(i) ? ' sel' : ''}" data-i="${i}"><div class="dot${c ? '' : ' eff'}" style="${style}">${zp}${ad}</div>` +
+      `<div>${esc(f.n)}</div>${f.t ? `<div class="ty">${esc(f.t)}</div>` : ''}<div class="dim">${d < 100 ? d + ' %' : ''}</div></div>`;
   }).join('');
   sheetUI();
 }
+
+/** Onglet Live : petit plan des projos — ceux de la zone réglée sont allumés, la sélection est entourée. */
+function renderMini() {
+  const box = $('mini'), list = ST ? ST.fx : [];
+  if (!list.length || !ST || ST.out !== 'fixtures') { box.innerHTML = ''; return; }
+  const n = zoneSet(zEdit).length;
+  box.innerHTML = list.map((f, i) => {
+    const z = fxZone(i);
+    return `<i class="${inZone(i, zEdit) ? 'in' : ''}${sel.has(i) ? ' s' : ''}" style="border-color:${z ? zcol(z) : '#888'}${inZone(i, zEdit) && z ? ';background:' + zcol(z) + '55' : ''}"></i>`;
+  }).join('') + `<span>${n} projo${n > 1 ? 's' : ''} dans ${zname(zEdit).toLowerCase()}</span>`;
+}
+
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function sheetUI() {
@@ -632,7 +700,7 @@ $('master').oninput = (e) => { touch('master'); CTL.master = e.target.value / 10
 $('speed').oninput = (e) => { const v = e.target.value / 20; $('speedV').textContent = v.toFixed(2); zset('speed', v); };
 $('fade').oninput = (e) => { touch('fade'); CTL.fade = e.target.value / 10; $('fadeV').textContent = CTL.fade ? CTL.fade.toFixed(1) + ' s' : 'aucun'; send(); };
 const setLiveColor = (c) => { $('color').value = c; markSw('swLive', c); zset('color', c); };
-$('zrow').addEventListener('click', (e) => { const b = e.target.closest('.zchip'); if (!b) return; zEdit = +b.dataset.z; renderLive(); });
+$('zrow').addEventListener('click', (e) => { const b = e.target.closest('.zchip'); if (!b) return; zEdit = +b.dataset.z; sel = new Set(zoneSet(zEdit)); renderLive(); renderFx(); });
 $('bandRow').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; zset('band', b.dataset.b); renderLive(); });
 $('tiles').addEventListener('click', (e) => { const b = e.target.closest('.tl'); if (!b) return; zset('mode', b.dataset.m); renderLive(); });
 $('color').oninput = (e) => setLiveColor(e.target.value);
@@ -646,8 +714,9 @@ $('fx').addEventListener('click', (e) => {
   if (sel.has(i)) sel.delete(i); else sel.add(i);
   renderFx();
 });
-$('fxAll').onclick = () => { sel = new Set((ST ? ST.fx : []).map((_, i) => i)); renderFx(); };
-$('fxNone').onclick = $('sheetX').onclick = () => { sel.clear(); renderFx(); };
+$('zsel').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; sel = new Set(zoneSet(+b.dataset.z)); renderFx(); });
+$('selbar').addEventListener('click', (e) => { if (e.target.closest('[data-a="none"]')) { sel.clear(); renderFx(); } });
+$('sheetX').onclick = () => { sel.clear(); renderFx(); };
 
 function setFx(fn) {
   const t = Date.now();
