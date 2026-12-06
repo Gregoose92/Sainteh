@@ -56,8 +56,12 @@ const CTL = { v: 1, master: 1, bo: false, mode: 'rainbow', color: '#ff0000', spe
 let zEdit = 0; // zone réglée sur le téléphone (0 = Tous)
 const ZC = ['#888', '#ff5a4f', '#2ecc71', '#3aa0ff', '#f5c518'];
 const zcol = (z) => (z === -1 ? '#fff' : ((ST && ST.zc) || ZC)[z] || '#888');
-const zname = (z) => (z === -1 ? 'Toutes les zones' : z ? 'Zone ' + z : 'Tous');
-/** Réglages de la zone affichée : 0 = champs historiques (mode, color, speed), 1–4 = CTL.zones[z]. */
+const NZ = () => (ST && ST.zones ? ST.zones.length - 1 : 0);          // nombre de zones (choisi sur le PC)
+const ZIDS = () => Array.from({ length: NZ() }, (_, k) => k + 1);       // 1…N
+const znm = (z) => (ST && ST.zones && ST.zones[z] && ST.zones[z].nm) || '';
+const zname = (z) => (z === -1 ? 'Toutes les zones' : z ? znm(z) || 'Zone ' + z : 'Tous');
+const zshort = (z) => (z ? znm(z) || 'Z' + z : 'Tous');
+/** Réglages de la zone affichée : 0 = champs historiques (mode, color, speed), 1…N = CTL.zones[z]. */
 function zget(z) {
   if (z <= 0) return { mode: CTL.mode, color: CTL.color, speed: CTL.speed, band: CTL.band };
   if (!CTL.zones[z]) { const s = ST && ST.zones ? ST.zones[z] : null; CTL.zones[z] = { mode: s ? s.mode : 'rainbow', color: s ? s.color : '#ff0000', speed: s ? s.speed : 1, band: s && s.band ? s.band : 'bass', t: 0 }; }
@@ -68,7 +72,7 @@ function zset(k, v) {
   if (zEdit <= 0) { CTL[k] = v; touch(k); }
   if (zEdit === -1) { // toutes les zones : même réglage partout
     const t = Date.now();
-    for (let z = 1; z <= 4; z++) { const Z = zget(z); Z[k] = v; Z.t = t + z / 1000; touch('z' + z + k); }
+    for (const z of ZIDS()) { const Z = zget(z); Z[k] = v; Z.t = t + z / 1000; touch('z' + z + k); }
   } else if (zEdit > 0) { const Z = zget(zEdit); Z[k] = v; Z.t = Date.now(); }
   send();
 }
@@ -155,17 +159,17 @@ function renderLive() {
   markSw('swLive', Z.color);
 }
 
-/** Zones (Tous / Z1–Z4) + tuiles d'effets, comme sur le PC. */
+/** Zones (Tous / Z1…ZN, avec leurs noms) + tuiles d'effets, comme sur le PC. */
 function renderZones() {
   const zs = ST && ST.zones ? ST.zones : [{ n: 0 }];
   const hasZones = zs.length > 1 && ST.out === 'fixtures';
-  if (!hasZones) zEdit = 0;
+  if (!hasZones || zEdit > NZ()) zEdit = 0;   // (zone supprimée sur le PC)
   $('zrow').hidden = !hasZones;
   const total = zs.reduce((a, z) => a + (z.n || 0), 0);
   const chip = (i, label, n) =>
     `<button class="zchip${i === zEdit ? ' on' : ''}" data-z="${i}" style="border-color:${i === zEdit ? zcol(i) : 'var(--line)'}">` +
-    `<span style="color:${zcol(i)}">● ${label}</span><small>${n} projo${n > 1 ? 's' : ''}</small></button>`;
-  $('zrow').innerHTML = hasZones ? chip(-1, 'Toutes', total) + zs.map((z, i) => (i ? chip(i, 'Z' + i, z.n) : '')).join('') + chip(0, 'Hors zones', zs[0].n) : '';
+    `<span style="color:${zcol(i)}">● ${esc(label)}</span><small>${n} projo${n > 1 ? 's' : ''}</small></button>`;
+  $('zrow').innerHTML = hasZones ? chip(-1, 'Toutes', total) + zs.map((z, i) => (i ? chip(i, zshort(i), z.n) : '')).join('') + chip(0, 'Hors zones', zs[0].n) : '';
   const Z = zget(zEdit);
   const all = ST && ST.cats ? ST.cats : ST && ST.modes ? [['Effets', ST.modes.map(([id, l]) => [id, '', l, 1])]] : []; // PC ancienne version : simple liste
   const meta = all.flatMap(([, l]) => l).find(([id]) => id === Z.mode);
@@ -238,19 +242,19 @@ function renderFx() {
     $('zsel').innerHTML = ''; $('selbar').innerHTML = ''; $('sheet').classList.add('hidden'); return;
   }
   // Choix par zone (comme un clic sur une zone dans l'appli PC)
-  const cnt = [0, 0, 0, 0, 0];
-  list.forEach((_, i) => cnt[fxZone(i)]++);
+  const cnt = new Array(NZ() + 1).fill(0);
+  list.forEach((_, i) => { const z = fxZone(i); if (z < cnt.length) cnt[z]++; });
   const chip = (z, label, n) => {
     const on = n > 0 && sameSet(zoneSet(z));
     return `<button data-z="${z}" class="${on ? 'on' : ''}" style="border-color:${on ? zcol(z) : 'var(--line)'}"${n ? '' : ' disabled'}>` +
-      `<span style="color:${z > 0 ? zcol(z) : z === -1 ? '#fff' : 'var(--fg)'}">● ${label}</span><small>${n} projo${n > 1 ? 's' : ''}</small></button>`;
+      `<span style="color:${z > 0 ? zcol(z) : z === -1 ? '#fff' : 'var(--fg)'}">● ${esc(label)}</span><small>${n} projo${n > 1 ? 's' : ''}</small></button>`;
   };
-  $('zsel').innerHTML = chip(-1, 'Tous', list.length) + [1, 2, 3, 4].map((z) => chip(z, 'Zone ' + z, cnt[z])).join('') + chip(0, 'Hors zone', cnt[0]);
+  $('zsel').innerHTML = chip(-1, 'Tous', list.length) + ZIDS().map((z) => chip(z, zname(z), cnt[z])).join('') + chip(0, 'Hors zone', cnt[0]);
   // Résumé de la sélection
   if (sel.size) {
-    const by = [0, 0, 0, 0, 0];
-    for (const i of sel) if (list[i]) by[fxZone(i)]++;
-    const parts = [1, 2, 3, 4, 0].filter((z) => by[z]).map((z) => `<span style="color:${z ? zcol(z) : 'var(--mute)'}">${z ? 'Z' + z : 'hors zone'} ×${by[z]}</span>`);
+    const by = new Array(NZ() + 1).fill(0);
+    for (const i of sel) if (list[i] && fxZone(i) < by.length) by[fxZone(i)]++;
+    const parts = [...ZIDS(), 0].filter((z) => by[z]).map((z) => `<span style="color:${z ? zcol(z) : 'var(--mute)'}">${z ? esc(zshort(z)) : 'hors zone'} ×${by[z]}</span>`);
     $('selbar').innerHTML = `<span><b>${sel.size}</b> sélectionné${sel.size > 1 ? 's' : ''} · ${parts.join(' · ')}</span><button class="btn" data-a="none">Désélectionner</button>`;
   } else $('selbar').innerHTML = '<span>Touchez des projos ou une zone pour les sélectionner.</span>';
 
@@ -259,7 +263,7 @@ function renderFx() {
     const c = okCol(pend ? pend.c : f.c), d = Math.min(100, Math.max(0, +(pend ? pend.d : f.d) || 0)), z = fxZone(i);
     const style = c ? `background:${c};opacity:${0.35 + 0.65 * d / 100}` : `opacity:${0.35 + 0.65 * d / 100}`;
     const [u, a] = String(f.p || '').split('.');
-    const zp = `<span class="zp${z ? '' : ' none'}" style="${z ? 'background:' + zcol(z) : ''}">${z ? 'Z' + z : 'Tous'}</span>`;
+    const zp = `<span class="zp${z ? '' : ' none'}" style="${z ? 'background:' + zcol(z) : ''}">${esc(zshort(z))}</span>`;
     const ad = u ? `<span class="ad">U${+u || 0}·${String(+a || 0).padStart(3, '0')}</span>` : '';
     return `<div class="fxi${sel.has(i) ? ' sel' : ''}" data-i="${i}"><div class="dot${c ? '' : ' eff'}" style="${style}">${zp}${ad}</div>` +
       `<div>${esc(f.n)}</div>${f.t ? `<div class="ty">${esc(f.t)}</div>` : ''}<div class="dim">${d < 100 ? d + ' %' : ''}</div></div>`;
@@ -275,7 +279,7 @@ function renderMini() {
   box.innerHTML = list.map((f, i) => {
     const z = fxZone(i);
     return `<i class="${inZone(i, zEdit) ? 'in' : ''}${sel.has(i) ? ' s' : ''}" style="border-color:${z ? zcol(z) : '#888'}${inZone(i, zEdit) && z ? ';background:' + zcol(z) + '55' : ''}"></i>`;
-  }).join('') + `<span>${n} projo${n > 1 ? 's' : ''} dans ${zname(zEdit).toLowerCase()}</span>`;
+  }).join('') + `<span>${n} projo${n > 1 ? 's' : ''} dans ${esc(zEdit > 0 ? '« ' + zname(zEdit) + ' »' : zname(zEdit).toLowerCase())}</span>`;
 }
 
 const okCol = (c) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : null); // couleur reçue : #rrggbb sinon rien
@@ -294,8 +298,8 @@ function sheetUI() {
   if (c && !recently('fxColor')) $('fxColor').value = c;
   markSw('swFx', c);
   const zf = sel.size === 1 ? (f.z || 0) : -1;
-  $('zas').innerHTML = [0, 1, 2, 3, 4].map((z) =>
-    `<button data-z="${z}" style="border-color:${z === zf ? zcol(z) : 'var(--line)'};color:${zcol(z)}">${z ? 'Z' + z : 'Aucune'}</button>`).join('');
+  $('zas').innerHTML = [0, ...ZIDS()].map((z) =>
+    `<button data-z="${z}" style="border-color:${z === zf ? zcol(z) : 'var(--line)'};color:${zcol(z)}">${z ? esc(zshort(z)) : 'Aucune'}</button>`).join('');
 }
 
 // ------------------------------------------------------------------ actions
