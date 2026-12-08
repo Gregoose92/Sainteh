@@ -2,279 +2,338 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com; connect-src 'self' https://*.googleapis.com wss://*.googleapis.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com; connect-src 'self' https://*.googleapis.com wss://*.googleapis.com https://0.peerjs.com wss://0.peerjs.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: mediastream:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#141416">
+<meta name="theme-color" content="#151517">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="ArtNetGen">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="../../icon-180.png">
 <title>ArtNetGen · Version complète</title>
+<!-- v3 (tablette) : style.css = COPIE de app/style.css du PC (même écran). Les ajouts propres à la tablette sont ci-dessous. -->
+<link rel="stylesheet" href="style.css">
 <style>
-:root{--bg:#141416;--bg2:#1c1c20;--bg3:#2a2a30;--line:#3a3a42;--fg:#e4e4e8;--mute:#8a8a92;--acc:#ff8c00;--ok:#2ecc71;--red:#e01818}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:15px -apple-system,system-ui,"Segoe UI",sans-serif;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
-body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
-button{font:inherit;color:var(--fg);background:var(--bg3);border:1px solid var(--line);border-radius:9px;padding:8px 12px;cursor:pointer}
-button:disabled{opacity:.4}
-button.on{background:var(--acc);border-color:var(--acc);color:#000}
-input,select{font:inherit;color:var(--fg);background:var(--bg3);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
-input[type=range]{padding:0;border:none;background:none;accent-color:var(--acc);height:34px}
-input[type=color]{width:52px;height:40px;padding:2px}
-input[type=checkbox],input[type=radio]{width:22px;height:22px;accent-color:var(--acc);vertical-align:middle}
-.hint{color:var(--mute);font-size:13px;line-height:1.35}
-[hidden]{display:none!important}
-/* barre du haut */
-#bar{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#0e0e10;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.brand{font-weight:800;letter-spacing:2px}.brand span{color:var(--acc)}
-.pill{font-size:12px;padding:4px 10px;border-radius:12px;background:var(--bg3);color:var(--mute);white-space:nowrap}
-.pill.ok{color:var(--ok)}.pill.bad{color:var(--acc)}
-#go{min-width:110px;font-weight:800;background:#1e3a26;border-color:#2c6b3c}
-#go.on{background:var(--red);border-color:var(--red);color:#fff}
-#bo{font-weight:800;min-width:130px}
-#bo.on{background:#fff;color:#000;border-color:#fff}
-.sl{display:flex;align-items:center;gap:8px}
-.sl label{font-size:13px;color:var(--mute);min-width:52px}
-.sl input[type=range]{flex:1;min-width:120px}
-.sl output{min-width:52px;text-align:right;font-variant-numeric:tabular-nums}
-#bar .sl{flex:1;min-width:220px}
-#bar .sp{flex:1}
-#bar a{color:var(--fg);text-decoration:none;font-size:13px;background:var(--bg3);border:1px solid var(--line);border-radius:9px;padding:8px 10px}
-#warn{background:#4a2a00;color:#ffd9a0;padding:8px 14px;font-size:14px}
-/* onglets */
-nav{display:flex;gap:4px;padding:6px 10px 0;border-bottom:1px solid var(--line);background:var(--bg)}
-nav button{border-radius:9px 9px 0 0;border-bottom:none;background:none;color:var(--mute);font-weight:700;padding:10px 16px}
-nav button.on{background:var(--bg2);color:var(--acc);border-color:var(--line)}
-main{flex:1;overflow-y:auto;background:var(--bg2);padding:12px 14px calc(20px + env(safe-area-inset-bottom))}
-.page{display:none}.page.on{display:block}
-h3{margin:16px 0 8px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--acc)}
-h3:first-child{margin-top:0}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-/* effets */
-.fxwrap{display:grid;grid-template-columns:minmax(220px,280px) 1fr;gap:14px}
-@media (max-width:760px){.fxwrap{grid-template-columns:1fr}}
-.zc{display:flex;align-items:center;gap:8px;width:100%;text-align:left;margin-bottom:6px;padding:9px 10px}
-.zc i{width:14px;height:14px;border-radius:50%;flex:none}
-.zc .t{flex:1;min-width:0}
-.zc .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.zc .t small{color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
-.zc.on{background:#3a2a12;border-color:var(--acc);color:var(--fg)}
-.zc.empty{opacity:.6}
-.zc .a{padding:4px 8px;font-size:13px}
-.wide{width:100%;margin-top:6px}
-.tgt{font-size:17px;margin-bottom:8px}
-.tgt b{color:var(--acc)}
-.knobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 18px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
-.sw{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.sw button{width:34px;height:34px;padding:0;border-radius:50%;border:2px solid #0000}
-.sw button.blk{border-color:#666}
-.seg{display:flex;gap:4px;flex-wrap:wrap}
-.seg button{padding:7px 10px;font-size:14px}
-.off{opacity:.35;pointer-events:none}
-details.mods{margin-top:10px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
-details.mods summary{font-weight:700;cursor:pointer;padding:4px 0}
-.recipes{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
-.recipes button{font-size:13px;padding:6px 9px}
-.modgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:4px 18px}
-.modgrid h5{margin:8px 0 2px;color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:1px}
-.mrow{display:flex;align-items:center;gap:8px;min-height:38px}
-.mrow>span:first-child{min-width:104px;font-size:14px}
-.mrow input{flex:1}
-.mrow b{min-width:90px;font-weight:400;font-size:13px;color:var(--mute);text-align:right}
-.mrow.act>span:first-child{color:var(--acc)}
-.mrow.dis{opacity:.3;pointer-events:none}
-.cat h4{margin:14px 0 6px;font-size:13px;color:var(--mute)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px}
-.tile{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;min-height:66px;position:relative}
-.tile .ic{font-size:22px}
-.tile .nm{font-size:12px;text-align:center;line-height:1.15}
-.tile.on{background:#3a2a12;border-color:var(--acc);color:var(--fg)}
-.tile i{position:absolute;top:5px;right:6px;width:8px;height:8px;border-radius:50%;background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red)}
-/* plan des projecteurs */
-.plan{display:flex;flex-wrap:wrap;gap:6px;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
-.rd{width:54px;height:54px;border-radius:50%;border:3px solid #666;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;line-height:1.1;background:#202024;color:#fff;text-shadow:0 0 3px #000,0 0 2px #000}
-.rd.sel{outline:3px solid var(--acc);outline-offset:2px}
-.rd small{font-size:9px;opacity:.9}
-.selbar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center}
-.selbar button{font-size:13px;padding:6px 10px}
-.insp{margin-top:10px;background:var(--bg);border:1px solid var(--acc);border-radius:12px;padding:10px 12px}
-.insp .zb button{padding:6px 9px;font-size:13px}
-/* mémoires */
-.mems{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
-.mem{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
-.mem.live{border-color:var(--acc)}
-.mem.empty .need{opacity:.35;pointer-events:none}
-.mem .nm{display:flex;align-items:center;gap:6px;font-weight:700;min-height:26px}
-.mem .nm span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mem .nm em{font-style:normal;font-size:11px;color:var(--mute);font-weight:400}
-.mem .lv{font-variant-numeric:tabular-nums;color:var(--mute);min-width:40px;text-align:right}
-.mem .flash{flex:1;font-weight:800}
-.mem .flash.on{background:#fff;color:#000}
-.mem .go{flex:1;font-weight:800}
-.mem .go.run{background:var(--acc);color:#000}
-.mem .small{font-size:12px;padding:5px 8px}
-.dlg{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:30;padding:16px}
-.dlg .box{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:16px;width:min(520px,100%);max-height:90vh;overflow:auto}
-.dlg label{display:flex;align-items:center;gap:8px;padding:6px 0}
-.dlg .zl i{width:12px;height:12px;border-radius:50%}
-/* FX Editor */
-.qrow{display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px}
-.qc{min-width:92px;display:flex;flex-direction:column;gap:4px;padding:6px}
-.qc.on{border-color:var(--acc);background:#3a2a12}
-.qc .st{display:flex;height:14px;border-radius:3px;overflow:hidden}
-.qc .st i{flex:1}
-.qc small{font-size:10px;color:var(--mute)}
-.qed{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;margin:8px 0}
-.qed>div{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px}
-.qed h5{margin:0 0 6px;font-size:13px}
-/* faders */
-.fads{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 16px}
-.fd{display:flex;align-items:center;gap:8px;min-height:42px}
-.fd .n{min-width:36px;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
-.fd .l{min-width:90px;max-width:120px;font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fd input{flex:1}
-.fd .v{min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
-.fd.own .n,.fd.own .v{color:var(--acc)}
-/* appairage */
-#pair{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;z-index:40}
-#pair input{width:min(420px,100%);font:700 20px ui-monospace,Consolas,monospace;letter-spacing:2px;text-transform:uppercase;text-align:center;padding:14px}
-#pair button{width:min(420px,100%);padding:14px;background:var(--acc);color:#000;font-weight:800;border:none}
-.toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#000;border:1px solid var(--line);padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
-.toast.on{opacity:1}
+/* L'écran du PC est dessiné à une largeur fixe puis mis à l'échelle de la tablette (full.js, fitScreen) */
+html { height: 100%; overflow: hidden; background: var(--bg); }
+body { position: absolute; left: 0; top: 0; width: 1366px; height: 800px; transform-origin: 0 0; touch-action: manipulation;
+  -webkit-user-select: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+.pcOnly { opacity: .35; pointer-events: none; }
+#pill { color: var(--mute); }
+#pill.ok { color: var(--ok); }
+#pill.bad { color: #ff6b6b; }
+#warn { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 5; background: #3a2608; border: 1px solid var(--accent); border-radius: 8px; padding: 8px 12px; }
+.mb-rem .remcode { font: 700 15px Consolas, monospace; letter-spacing: 1px; margin: 4px 0 8px; }
+.mb-rem a { color: var(--accent); }
+#micBtn.on { background: #a01e1e; border-color: #a01e1e; }
+#fixTable input, #fixTable select { pointer-events: none; }
+#pair { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; z-index: 90; }
+#pair[hidden] { display: none; }
+#pair input { width: 420px; font: 700 20px Consolas, monospace; letter-spacing: 2px; text-transform: uppercase; text-align: center; padding: 14px; }
+#pair button { width: 420px; padding: 14px; background: var(--accent); color: #000; font-weight: 800; border: none; }
+.toast { position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%); background: #000; border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 95; }
+.toast.on { opacity: 1; }
 </style>
 </head>
-<body>
-<div id="bar">
-  <div class="brand">ARTNET<span>GEN</span></div>
-  <div id="pill" class="pill">…</div>
-  <button id="go">▶ START</button>
-  <button id="bo">BLACKOUT</button>
-  <div class="sl"><label>Master</label><input id="master" type="range" min="0" max="100" value="100"><output id="masterV">100 %</output></div>
-  <a href="../#light" id="toLight">📱 Light</a>
-  <button id="unpair" title="Relier à un autre PC">⚙</button>
-</div>
-<div id="warn" hidden></div>
-<nav id="tabs">
-  <button data-p="fx" class="on">Effets</button>
-  <button data-p="pj">Projecteurs</button>
-  <button data-p="mem">Mémoires</button>
-  <button data-p="seq">FX Editor</button>
-  <button data-p="fad">Faders</button>
-</nav>
+<body class="out-fixtures">
+<!-- Barre de menu : identique au PC. Fichier / Édition / Réglages n'existent que sur le PC (grisés). -->
+<header id="menubar">
+  <div class="brand mb-brand">ARTNET<span>GEN</span> <small id="ver"></small></div>
+  <div class="mb-menu pcOnly"><button class="mb-top">Fichier</button></div>
+  <div class="mb-menu pcOnly"><button class="mb-top">Édition</button></div>
+  <div class="mb-menu pcOnly"><button class="mb-top">Réglages</button></div>
+  <div class="mb-menu">
+    <button class="mb-top">Émission Art-Net <b id="mbLive" class="mb-live" title="Arrêté"></b></button>
+    <div class="mb-panel mb-emis">
+    <button id="go" class="go">▶ START</button>
+    <button id="bo" class="bo">BLACKOUT</button>
+    <label>Master <b id="masterVal"></b><input id="master" type="range" min="0" max="100" value="100"></label>
+    <div id="status" class="status">Arrêté</div>
+    </div>
+  </div>
+  <div class="mb-menu">
+    <button class="mb-top">Télécommande ☁</button>
+    <div class="mb-panel mb-rem">
+      <div class="hint">Cette tablette est reliée au PC avec le code :</div>
+      <div class="remcode" id="remCode"></div>
+      <div class="row2">
+        <button id="unpair">Relier à un autre PC</button>
+        <a href="../#light" id="toLight" class="hint">📱 Version light</a>
+      </div>
+    </div>
+  </div>
+  <span class="grow"></span>
+  <span id="pill" class="mb-file">…</span>
+  <span class="grow"></span>
+  <button class="mb-ico pcOnly" title="Annuler (PC)">↶</button>
+  <button class="mb-ico pcOnly" title="Rétablir (PC)">↷</button>
+  <button class="mb-ico pcOnly" title="Sauvegarder le patch (PC)">💾</button>
+  <button class="mb-ico pcOnly" title="Paramètres réseau (PC)">⚙</button>
+</header>
+
 <main>
-  <!-- EFFETS -->
-  <section class="page on" id="p-fx">
-    <div class="fxwrap">
-      <div>
-        <h3>1 · Qui ?</h3>
-        <div id="zones"></div>
-        <button id="zAdd" class="wide">＋ Ajouter une zone</button>
-        <button id="zSet" class="wide"></button>
-        <h3>Projecteurs</h3>
-        <div class="plan" id="planFx"></div>
-        <div class="hint" style="margin-top:6px">Touche un rond pour le (dé)sélectionner, puis « Mettre dans la zone ».</div>
-      </div>
-      <div>
-        <div class="tgt">Effet de <b id="tgtZ">Tous</b> : <b id="tgtFx">—</b></div>
-        <div class="knobs">
-          <div id="kColor"><div class="hint">Couleur</div><div class="sw"><input type="color" id="color" value="#ff0000"><span class="sw" id="colorSw"></span></div></div>
-          <div class="sl"><label>Vitesse</label><input id="speed" type="range" min="1" max="200" value="20"><output id="speedV">×1.00</output></div>
-          <div class="sl"><label>Fondu</label><input id="fade" type="range" min="0" max="100" value="10"><output id="fadeV">1.0 s</output></div>
-          <div id="kBand"><div class="hint">Réagit à</div><div class="seg" id="bandSeg"><button data-b="sub">Sub</button><button data-b="bass">Basses</button><button data-b="mid">Médiums</button><button data-b="high">Aigus</button><button data-b="lvl">Volume</button></div></div>
-          <div id="kOpt"><div class="hint" id="optLbl">Option</div><div class="seg" id="optSeg"></div></div>
-          <div class="sl" id="kWidth"><label>Largeur</label><input id="width" type="number" min="1" max="10000" value="8" style="width:110px"><span class="hint" id="widthU"></span></div>
+  <div id="previewWrap">
+    <canvas id="preview"></canvas>
+    <div id="selBox" class="selbox" hidden></div>
+
+    <div id="planBar" class="planbar fixOnly">
+      <div class="seg"><button id="planGrid" title="Projecteurs rangés en grille">▦ Grille</button><button id="planOn" title="Projecteurs à leur place sur le plan de la salle">⌖ Plan</button></div>
+      <button id="planLock" class="pcOnly" title="Verrouillage (PC)">🔒</button>
+    </div>
+
+    <div id="insp" class="insp hidden">
+      <div class="insp-head"><span id="inspTitle"></span><button id="inspClose" title="Désélectionner">✕</button></div>
+      <div class="hint insp-sub">Réglage individuel — ne change pas l'effet</div>
+      <div class="insp-zone"><span>Zone</span><div id="inspZone" class="zbtns">
+      </div></div>
+      <label class="chk"><input type="checkbox" id="inspOwn"> Couleur propre <span class="hint">(ce projo sort de l'effet)</span></label>
+      <div class="insp-color">
+        <input type="color" id="inspColor" value="#ffffff">
+        <div class="swatches" id="inspSw">
+          <button data-c="#ff0000" style="background:#ff0000" title="Rouge"></button>
+          <button data-c="#ff8000" style="background:#ff8000" title="Ambre"></button>
+          <button data-c="#ffd000" style="background:#ffd000" title="Jaune"></button>
+          <button data-c="#00ff00" style="background:#00ff00" title="Vert"></button>
+          <button data-c="#00ffff" style="background:#00ffff" title="Cyan"></button>
+          <button data-c="#0000ff" style="background:#0000ff" title="Bleu"></button>
+          <button data-c="#8000ff" style="background:#8000ff" title="Violet"></button>
+          <button data-c="#ff00ff" style="background:#ff00ff" title="Magenta"></button>
+          <button data-c="#ffc880" style="background:#ffc880" title="Blanc chaud"></button>
+          <button data-c="#ffffff" style="background:#ffffff" title="Blanc"></button>
         </div>
-        <details class="mods" id="modsBox">
-          <summary>🎛 Modificateurs <span id="modsN" class="hint"></span> <span class="hint">— propres à cet effet, dans cette zone</span></summary>
-          <div class="recipes" id="recipes"></div>
-          <div class="modgrid" id="modGrid"></div>
-        </details>
-        <div id="tiles"></div>
       </div>
-    </div>
-  </section>
-
-  <!-- PROJECTEURS -->
-  <section class="page" id="p-pj">
-    <div class="selbar" id="selbarPj"></div>
-    <div class="plan" id="planPj"></div>
-    <div class="insp" id="insp" hidden>
-      <div class="row" style="justify-content:space-between"><b id="inspT"></b><button id="inspX">✕</button></div>
-      <div class="hint">Réglage individuel : ne change pas l'effet.</div>
-      <h3>Zone</h3><div class="row zb" id="inspZ"></div>
-      <h3>Couleur propre</h3>
-      <div class="row"><label><input type="checkbox" id="inspOwn"> Ce projo sort de l'effet</label></div>
-      <div class="sw" style="margin-top:6px"><input type="color" id="inspColor" value="#ffffff"><span class="sw" id="inspSw"></span></div>
-      <div class="sl" style="margin-top:8px"><label>Dimmer</label><input id="inspDim" type="range" min="0" max="100" value="100"><output id="inspDimV">100 %</output></div>
+      <label>Dimmer <b id="inspDimVal"></b><input type="range" id="inspDim" min="0" max="100" value="100"></label>
       <button id="inspReset" class="wide">↺ Suivre l'effet · 100 %</button>
+      <div class="hint">Toucher = sélectionner / désélectionner · <b>glisser = rectangle</b> · toucher dans le vide = rien</div>
     </div>
-  </section>
+    <div id="warn" hidden></div>
+  </div>
 
-  <!-- MÉMOIRES -->
-  <section class="page" id="p-mem">
-    <div class="row" style="margin-bottom:8px"><span class="hint" style="flex:1">Fader = rappel en fondu · FLASH = 100 % tant qu'on appuie · GO = bascule en fondu (temps réglé dessous) · REC = enregistrer</span><button id="memAll0">Tous les faders à 0</button></div>
-    <div class="mems" id="mems"></div>
-  </section>
+  <div id="bottom">
+    <nav class="tabs">
+      <button data-tab="fxlib" class="active">Effets</button>
+      <button data-tab="snd">Écoute 🎤</button>
+      <button data-tab="seq">FX Editor</button>
+      <button data-tab="fix">Projecteurs <span id="fixCount" class="badge">0</span></button>
+      <button data-tab="mem">Mémoires <span id="memCount" class="badge">0</span></button>
+      <button data-tab="fad">Faders</button>
+    </nav>
 
-  <!-- FX EDITOR -->
-  <section class="page" id="p-seq">
-    <div class="row">
-      <select id="seqSel" style="min-width:160px"></select>
-      <input id="seqName" placeholder="Nom de l'effet" style="width:170px" spellcheck="false">
-      <button id="seqNew">＋ Nouvel effet</button>
-      <button id="seqDel">🗑</button>
-      <label><input type="checkbox" id="seqLoop"> Boucle</label>
-      <div class="sl" style="min-width:240px"><label>Vitesse</label><input id="seqRate" type="range" min="-100" max="100" value="0"><output id="seqRateV">×1.00</output></div>
+    <div id="tab-snd" class="tab">
+      <section class="sndPane">
+    <label>Source du son
+      <select id="sndSrc">
+        <option value="off">Aucune</option>
+        <option value="phone">Micro du téléphone</option>
+        <option value="pcout">Son du PC (ce qui sort des haut-parleurs)</option>
+        <option value="pc">Micro du PC</option>
+      </select>
+    </label>
+    <label>Sensibilité <b id="sndGainV"></b><input id="sndGain" type="range" min="25" max="400" value="100"></label>
+    <div class="vu">
+      <div><i id="vuS"></i></div><div><i id="vuB"></i></div><div><i id="vuM"></i></div><div><i id="vuH"></i></div>
+      <b id="beatLamp" class="lamp" title="Temps"></b><b id="dropLamp" class="lamp drop" title="Drop détecté"></b>
     </div>
-    <div class="row" style="margin-top:8px">
-      <label><input type="checkbox" id="seqLive"> Live sur les projos</label>
-      <button id="seqPlay">▶ Lire</button>
-      <span class="sp" style="flex:1"></span>
-      <span class="hint">Fader</span><select id="seqSlot"></select><button id="seqStore">⤓ Stocker sur le fader</button>
+    <div class="vulbl"><span>Sub</span><span>Basses</span><span>Médiums</span><span>Aigus</span><span id="sndBpm"></span></div>
+    <div class="row2">
+      <label title="Vitesse de retombée des réactions">Lissage <b id="sndRelV"></b><input id="sndRel" type="range" min="0" max="100" value="35"></label>
+      <label title="Vitesse d'adaptation au volume du morceau">Gain auto
+        <select id="sndAgc"><option value="slow">Lent</option><option value="normal" selected>Normal</option><option value="fast">Rapide</option></select>
+      </label>
     </div>
-    <div id="seqEmpty" class="hint" style="margin-top:14px">Clique sur « ＋ Nouvel effet » pour créer un effet maison : une suite de Q (Q1 rouge, Q2 vert…) avec un fondu entre chaque.</div>
-    <div id="seqBody">
-      <div class="qrow" id="qrow"></div>
-      <div class="qed">
-        <div><h5>Toute la <span class="qn">Q1</span></h5><div class="sw"><input type="color" id="qAll"><span class="sw" id="qAllSw"></span></div><div class="hint" style="margin-top:6px">Couleur de tous les projos (sauf ceux réglés à part)</div></div>
-        <div><h5>Projos sélectionnés <span id="qSelN" class="hint"></span></h5><div class="sw"><input type="color" id="qOne" value="#ffffff"><span class="sw" id="qOneSw"></span></div>
-          <div class="row" style="margin-top:6px"><button id="qOneClr">↺ Suivre « toute la Q »</button><button id="qCap">📷 Capturer la sortie</button></div></div>
-        <div><h5>Temps de la <span class="qn">Q1</span></h5>
-          <div class="row"><label>Fondu <input id="qFade" type="number" min="0" max="60" step="0.1" style="width:80px"> s</label><label>Maintien <input id="qHold" type="number" min="0" max="600" step="0.1" style="width:80px"> s</label></div>
-          <div class="row" style="margin-top:6px"><button id="qDup">⧉ Dupliquer</button><button id="qDel">🗑 Supprimer la Q</button></div></div>
+    <label>Synchro des temps
+      <select id="sndSync">
+        <option value="grid">Grille tempo (prédite, compensée)</option>
+        <option value="energy">Chaque coup détecté</option>
+      </select>
+    </label>
+    <label class="gridOnly" title="Déclenche les temps en avance pour compenser la latence de la chaîne">Avance (latence) <b id="sndAdvV"></b><input id="sndAdv" type="range" min="0" max="250" value="70"></label>
+    <div class="taprow gridOnly">
+      <button id="tapBtn" title="Tape en rythme pour imposer le tempo">TAP</button>
+      <button id="bpmHalf" title="Tempo ÷ 2">÷2</button><button id="bpmDbl" title="Tempo × 2">×2</button>
+      <span id="tempoInfo"></span><span id="breakInfo" class="brk"></span>
+    </div>
+    <div id="sndStatus" class="hint"></div>
+    <!-- Tablette seulement : la tablette sert de « micro du téléphone » (son envoyé en direct au PC, sans Firebase) -->
+    <button id="micBtn" class="wide">🎤 Écouter la musique avec la tablette</button>
+    <details class="bandsCfg">
+      <summary>Plages de fréquences</summary>
+      <div class="brow"><span>Sub</span><input id="bSlo" type="number" min="20" max="20000" value="20"> – <input id="bShi" type="number" min="20" max="20000" value="55"> Hz</div>
+      <div class="brow"><span>Basses</span><input id="bBlo" type="number" min="20" max="20000" value="55"> – <input id="bBhi" type="number" min="20" max="20000" value="160"> Hz</div>
+      <div class="brow"><span>Médiums</span><input id="bMlo" type="number" min="20" max="20000" value="300"> – <input id="bMhi" type="number" min="20" max="20000" value="2500"> Hz</div>
+      <div class="brow"><span>Aigus</span><input id="bHlo" type="number" min="20" max="20000" value="3500"> – <input id="bHhi" type="number" min="20" max="20000" value="12000"> Hz</div>
+      <div class="brow"><select id="bPreset">
+        <option value="">Préréglages…</option>
+        <option value="20,55,55,160,300,2500,3500,12000">Par défaut</option>
+        <option value="20,50,50,100,250,2000,5000,14000">Kick serré · charley</option>
+        <option value="30,70,70,250,500,4000,6000,16000">Basse ronde · voix · air</option>
+        <option value="20,45,45,120,150,1200,2500,8000">Musique « grave » (techno, rap)</option>
+        <option value="40,80,80,300,300,3000,3000,10000">Voix / live acoustique</option>
+      </select></div>
+      <div class="hint" id="bandsNote">S'applique au micro du PC et au micro du téléphone.</div>
+    </details>
+      </section>
+    </div>
+
+    <!-- Projecteurs : le patch se modifie sur le PC (affiché ici en lecture seule) -->
+    <div id="tab-fix" class="tab">
+      <div class="bar pcOnly">
+        <span>Ajouter</span>
+        <input type="number" value="1" class="w60">
+        <span>×</span>
+        <select><option>WELL Fit</option></select>
+        <button class="plus">＋</button>
+        <button>－ Supprimer sélection</button>
+        <button>Ré-adresser à la suite</button>
+        <button>Tout supprimer</button>
+        <span class="grow"></span>
+        <button>Exporter patch</button>
+        <button>Importer patch</button>
       </div>
-      <div class="selbar" id="selbarSeq"></div>
-      <div class="plan" id="planSeq"></div>
+      <div class="tableWrap">
+        <table id="fixTable">
+          <thead>
+            <tr>
+              <th class="c-sel"><input type="checkbox" id="selAll"></th>
+              <th class="c-num">#</th>
+              <th>Nom</th>
+              <th>Profil</th>
+              <th class="c-n">Univers</th>
+              <th class="c-n">Adresse</th>
+              <th class="c-own">Réglage</th>
+              <th class="c-zone">Zone</th>
+              <th>Patch</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div id="emptyFix" class="empty">Aucun projecteur dans le patch du PC</div>
+      </div>
     </div>
-  </section>
 
-  <!-- FADERS DMX -->
-  <section class="page" id="p-fad">
-    <div class="row">
-      <label>Univers <input id="fadU" type="number" min="1" max="64" value="1" style="width:70px"></label>
-      <label>Page <input id="fadP" type="number" min="1" max="32" value="1" style="width:70px"></label>
-      <button id="fadPrev">◀</button><button id="fadNext">▶</button>
-      <button id="p0">Page → 0</button><button id="p255">Page → 255</button>
-      <button id="u0">Univers → 0</button><button id="u255">Univers → 255</button>
-      <button id="relP">⟲ Libérer la page</button><button id="relA">⟲ Libérer tout</button>
+    <div id="tab-fxlib" class="tab active">
+      <div class="fxpanel">
+        <div class="zcol">
+          <div class="step"><span>1</span> Qui ?</div>
+          <div id="zones"></div>
+          <button id="zAdd" class="zadd">＋ Ajouter une zone</button>
+          <button id="zAssign" class="zassign-btn"></button>
+          <div class="hint" id="zHelp"></div>
+        </div>
+        <div class="fxcol">
+          <div class="fxset">
+            <div class="step"><span>2</span> Effet de <b id="fxTarget"></b> : <b id="fxName" class="fxname"></b></div>
+            <div class="knobs">
+              <label class="kc" id="kColor">Couleur <input id="color" type="color" value="#ff0000"><span class="minisw" id="fxSw"></span></label>
+              <label class="kc">Vitesse <input id="speed" type="range" min="1" max="200" value="20"><b id="speedVal"></b></label>
+              <label class="kc" title="Durée du fondu quand on change d'effet ou de couleur (toutes zones)">Fondu <input id="fade" type="range" min="0" max="100" value="10"><b id="fadeVal"></b></label>
+              <div class="kc" id="kBand">Réagit à
+                <span class="bandsel">
+                  <button data-b="sub">Sub</button><button data-b="bass">Basses</button><button data-b="mid">Médiums</button><button data-b="high">Aigus</button><button data-b="lvl">Volume</button>
+                </span>
+              </div>
+              <div class="kc" id="kOpt"><span id="optLbl">Option</span> <span class="optsel" id="optSel"></span></div>
+              <label class="kc" id="kWidth">Largeur <input id="width" type="number" min="1" max="10000" value="50"><span class="hint" id="widthUnit"></span></label>
+            </div>
+            <details class="mods" id="modsBox">
+              <summary>🎛 Modificateurs <span id="modsCount"></span><span class="hint"> — propres à cet effet, dans cette zone</span></summary>
+              <div class="recipes" id="modRecipes"></div>
+              <div class="modgrid" id="modGrid"></div>
+            </details>
+          </div>
+          <div id="tiles"><div class="cat" id="myfx"><h4>Mes effets</h4><div class="grid"></div></div></div>
+        </div>
+      </div>
     </div>
-    <div class="hint" id="fadInfo" style="margin:8px 0"></div>
-    <div class="fads" id="fads"></div>
-  </section>
+
+    <div id="tab-seq" class="tab">
+      <div class="bar">
+        <select id="seqSel"></select>
+        <input id="seqName" spellcheck="false" placeholder="Nom de l'effet" class="w160">
+        <button id="seqNew" class="plus" title="Nouvel effet">＋</button>
+        <button id="seqDel" title="Supprimer cet effet">🗑</button>
+        <label class="chk inl"><input type="checkbox" id="seqLoop" checked> Boucle</label>
+        <label class="kc" title="Vitesse de défilement des Q (double-clic = ×1)">Vitesse <input id="seqRate" type="range" min="-100" max="100" value="0"><b id="seqRateV">×1.00</b></label>
+        <span class="sep"></span>
+        <button id="seqPlay">▶ Lire</button>
+        <label class="chk inl" title="Envoie aussi l'édition aux projecteurs (sinon : seulement à l'écran)"><input type="checkbox" id="seqLive"> Live sur les projos</label>
+        <span class="grow"></span>
+        <span>Fader</span><select id="seqSlot"></select>
+        <button id="seqStore" class="store">⤓ Stocker sur le fader</button>
+      </div>
+      <div id="seqEmpty" class="empty">FX Editor — touche ＋ pour créer un effet maison : une suite de Q (Q1 rouge, Q2 vert, Q3 bleu…) avec un fondu entre chaque.</div>
+      <div id="seqBody">
+        <div class="qrow" id="qrow"></div>
+        <div class="qedit">
+          <div class="qcol">
+            <h5>Toute la <span class="qn"></span></h5>
+            <div class="qline"><input type="color" id="qAll" value="#ff0000"><span class="minisw" id="qAllSw"></span></div>
+            <div class="hint">Couleur de tous les projos (sauf ceux réglés à droite)</div>
+          </div>
+          <div class="qcol">
+            <h5>Projos sélectionnés <span id="qSelN" class="hint"></span></h5>
+            <div class="qline"><input type="color" id="qOne" value="#ffffff"><span class="minisw" id="qOneSw"></span></div>
+            <div class="qline"><button id="qOneClr">↺ Suivre « toute la Q »</button><button id="qCapture" title="Prend les couleurs qui sortent en ce moment">📷 Capturer la sortie</button></div>
+            <div class="hint">Touche les ronds de la preview pour choisir</div>
+          </div>
+          <div class="qcol">
+            <h5>Temps de la <span class="qn"></span></h5>
+            <div class="qline"><label class="kc">Fondu <input id="qFade" type="number" min="0" max="60" step="0.1"> s</label></div>
+            <div class="qline"><label class="kc">Maintien <input id="qHold" type="number" min="0" max="600" step="0.1"> s</label></div>
+            <div class="qline"><button id="qDup">⧉ Dupliquer</button><button id="qDel">🗑 Supprimer la Q</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-mem" class="tab">
+      <div class="bar">
+        <span class="hint">REC = enregistre les effets du programmeur (par zone) ou une image figée · fader = rappel en fondu · FLASH = 100 % tant qu'on appuie · GO = bascule en fondu (temps réglé au-dessus) · double-toucher le nom pour renommer</span>
+        <span class="grow"></span>
+        <button id="memAll0">Tous les faders à 0</button>
+      </div>
+      <div id="mems"></div>
+    </div>
+
+    <div id="recDlg" class="dlg hidden">
+      <div class="dlg-box">
+        <h3 id="recT">Enregistrer</h3>
+        <label class="chk rk"><input type="radio" name="recKind" id="recFx" checked> <b>Effets du programmeur</b>
+          <span class="hint">— rejoués en direct : effet, couleur, vitesse, largeur, modificateurs, son</span></label>
+        <label class="chk rk"><input type="radio" name="recKind" id="recImg"> <b>Image figée</b>
+          <span class="hint">— ce qui sort à l'instant, tous projos (comme avant)</span></label>
+        <div id="recZWrap">
+          <div class="recz-head"><span>Zones à enregistrer</span><span class="grow"></span>
+            <button id="recAll">Toutes</button><button id="recNone">Aucune</button></div>
+          <div id="recZones" class="recz"></div>
+          <div class="hint">Au fader, seuls les projos des zones cochées passent sur cette mémoire ; les autres restent en live.</div>
+        </div>
+        <div class="dlg-btns"><button id="recCancel">Annuler</button><button id="recOk" class="primary">● Enregistrer</button></div>
+      </div>
+    </div>
+
+    <div id="tab-fad" class="tab">
+      <div class="bar">
+        <span>Univers #</span><input id="fadUni" type="number" min="1" max="1" value="1" class="w60">
+        <span>Page</span><input id="page" type="number" min="1" max="32" value="1" class="w60">
+        <button id="p0">Page → 0</button>
+        <button id="p255">Page → 255</button>
+        <button id="u0">Univers → 0</button>
+        <button id="u255">Univers → 255</button>
+        <button id="relPage" title="Rend les canaux de cette page à l'effet">⟲ Libérer la page</button>
+        <button id="relAll" class="relall" title="Rend tous les canaux à l'effet">⟲ Libérer tout</button>
+      </div>
+      <div class="hint" id="manInfo" style="margin:0 0 6px"></div>
+      <div id="faders"></div>
+    </div>
+  </div>
 </main>
 
-<div id="recDlg" class="dlg" hidden><div class="box">
-  <h3 id="recT">Enregistrer</h3>
-  <label><input type="radio" name="rk" id="recFx" checked> <b>Effets du programmeur</b> <span class="hint">rejoués en direct</span></label>
-  <label><input type="radio" name="rk" id="recImg"> <b>Image figée</b> <span class="hint">ce qui sort à l'instant</span></label>
-  <div id="recZW"><div class="row"><span class="hint" style="flex:1">Zones à enregistrer</span><button id="recAll" class="small">Toutes</button><button id="recNone" class="small">Aucune</button></div><div id="recZ"></div></div>
-  <div class="row" style="justify-content:flex-end;margin-top:10px"><button id="recNo">Annuler</button><button id="recOk" class="on">● Enregistrer</button></div>
-</div></div>
-
-<div id="pair" hidden><b>Relier au PC</b><div class="hint">Dans ArtNet Generator : coche « Piloter depuis le téléphone » et scanne le QR code, ou tape le code.</div>
+<div id="pair" hidden><b>Relier au PC</b><div class="hint">Dans ArtNet Generator : menu Télécommande ☁, coche « Piloter depuis le téléphone » et scanne le QR code, ou tape le code.</div>
   <input id="pairCode" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="pairGo">Relier</button></div>
 <div id="toast" class="toast"></div>
+<script src="../../peerjs.min.js"></script>
+<script src="../audio.js"></script>
 <script type="module" src="full.js"></script>
 </body>
 </html>

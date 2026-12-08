@@ -1,8 +1,11 @@
-// ArtNetGen — télécommande « Version complète » (tablette), v2.6.
-// Comme la light : la page envoie des ORDRES au PC par Firebase et affiche l'état que le PC publie.
-// Rien ne passe par PeerJS, aucun écran n'est transmis. Il faut ArtNet Generator v2.6.0 ou plus sur le PC.
+// ArtNetGen — télécommande « Version complète » (tablette), v3 : l'ÉCRAN DU PC, à l'identique.
+// La page (index.html + style.css copiés du PC) reprend la barre de menu, la preview et les onglets du PC,
+// chaque bouton au même endroit. Le fonctionnement ne change pas (v2.6) : la page envoie des ORDRES au PC
+// par Firebase et affiche l'état que le PC publie. Aucun écran n'est transmis.
 //   st_<CODE décalé d'un cran> : ordres numérotés écrits ici   { q: [{ n, o, … }] }  (app = artnetgen-ctl)
 //   st_<CODE à l'envers>       : état publié par le PC          (app = artnetgen-state, champ « full »)
+// Seul l'onglet Écoute utilise PeerJS : la tablette peut servir de « micro du téléphone » (comme la light),
+// son envoyé en direct au PC, sans passer par Firebase.
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getFirestore, doc, onSnapshot, setDoc, getDoc, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -57,6 +60,17 @@ const RECIPES = [['🦋 Papillon', { mir: 'out' }], ['🎯 Convergence', { mir: 
   ['🔁 ×2', { seg: 2 }], ['🎞 Saccadé', { steps: 8 }], ['☁ Doux', { trail: 8, gam: 7 }], ['☄ Traînée', { trail: 12, gam: 16 }],
   ['⚡ Haché', { chop: 12 }], ['🌙 Tamisé', { max: 35, sat: 70 }]];
 
+// ------------------------------------------------------------------ mise à l'échelle : l'écran du PC sur la tablette
+const DESIGN_W = 1366;                    // largeur de l'écran du PC reproduit (px CSS)
+function fitScreen() {
+  const s = window.innerWidth / DESIGN_W;
+  document.body.style.transform = `scale(${s})`;
+  document.body.style.height = Math.round(window.innerHeight / s) + 'px';
+}
+window.addEventListener('resize', fitScreen);
+window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
+fitScreen();
+
 // ------------------------------------------------------------------ code d'appairage
 let code = clean(location.hash.slice(1));
 if (code.length !== 16) code = clean(lsGet('agr-code'));
@@ -68,6 +82,12 @@ $('pairGo').onclick = () => {
   code = c; lsSet('agr-code', code); $('pair').hidden = true; connect();
 };
 $('unpair').onclick = () => { if (!confirm('Relier à un autre PC ? (code actuel : ' + show(code) + ')')) return; lsSet('agr-code', null); location.reload(); };
+
+// ------------------------------------------------------------------ menus du haut (comme le PC : toucher pour ouvrir, toucher ailleurs pour fermer)
+const mbMenus = [...document.querySelectorAll('#menubar .mb-menu:not(.pcOnly)')];
+const mbClose = () => mbMenus.forEach((m) => m.classList.remove('open'));
+for (const m of mbMenus) m.querySelector('.mb-top').addEventListener('click', () => { const o = m.classList.contains('open'); mbClose(); if (!o) m.classList.add('open'); });
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#menubar')) mbClose(); });
 
 // ------------------------------------------------------------------ ordres vers le PC
 let opsRef = null, OPS = [], lastN = 0, wT = 0, wTimer = null;
@@ -95,13 +115,15 @@ const recently = (k) => Date.now() - (touched[k] || 0) < 3000;
 
 // ------------------------------------------------------------------ état reçu du PC
 let ST = null, F = null, stAt = 0;
-let zEdit = 0;                    // zone réglée ici : -1 toutes, 0 Tous, 1…N
-const SEL = new Set();            // projos sélectionnés sur la tablette
-let page = 'fx';
+let zEdit = -1;                   // zone réglée ici : -1 « Tous » (toutes les zones), 0 hors zones (sortie Pixels), 1…N
+let SEL = new Set();              // projos sélectionnés sur la tablette
+let inspQuiet = false;            // sélection faite par une carte de zone : pas de panneau individuel (comme le PC)
+let curTab = 'fxlib';
 const NZ = () => (ST && ST.zones ? ST.zones.length - 1 : 0);
-const zcol = (z) => (z === -1 ? '#fff' : ((ST && ST.zc) || ZC)[z] || '#888');
+const zcol = (z) => (z === -1 ? '#ffffff' : ((ST && ST.zc) || ZC)[z] || '#888');
 const znm = (z) => (ST && ST.zones && ST.zones[z] && ST.zones[z].nm) || '';
-const zname = (z) => (z === -1 ? 'Toutes les zones' : z ? znm(z) || 'Zone ' + z : (fixMode() ? 'Tous (hors zones)' : 'Tous'));
+const zoneLabel = (z) => znm(z) || 'Zone ' + z;
+const zname = (z) => (z === -1 ? 'Tous' : z ? zoneLabel(z) : (fixMode() ? 'Tous (hors zones)' : 'Tous'));
 const zshort = (z) => (z ? znm(z) || 'Z' + z : '—');
 const fixMode = () => !ST || ST.out === 'fixtures';
 const FXS = () => (F && F.fxm) || {};
@@ -112,7 +134,7 @@ const fxName = (id) => {
   if (typeof id === 'string' && id.startsWith('seq:')) { const q = seqs().find((s) => s.id === id.slice(4)); return '🎬 ' + (q ? q.name : 'effet supprimé'); }
   return id || '—';
 };
-/** Réglages d'effet de la zone affichée (pour -1 « toutes » : ceux de Tous, comme le PC). */
+/** Réglages d'effet de la zone affichée (pour -1 « Tous » : ceux de la zone 0, comme le PC). */
 function zcfg(z) {
   const Z = ST && ST.zones ? ST.zones[Math.max(0, z)] : null;
   return Z || { mode: 'rainbow', color: '#ff0000', speed: 1, band: 'bass', w: 8, opt: '', mods: '{}' };
@@ -122,6 +144,7 @@ const modsOf = (Z) => { try { const all = JSON.parse(Z.mods || '{}'); return (al
 function connect() {
   if (code.length !== 16) { $('pair').hidden = false; return; }
   lsSet('agr-code', code);
+  $('remCode').textContent = show(code);
   opsRef = doc(db, 'sainteh', 'st_' + opsId(code));
   // les numéros d'ordres doivent dépasser ceux déjà dans le document (autre tablette, horloge en retard…)
   getDoc(opsRef).then((s) => {
@@ -135,15 +158,15 @@ function connect() {
     F = ST.full || null;
     stAt = d.at ? d.at.toMillis() : Date.now();
     pill(); renderAll();
-  }, (e) => { $('pill').textContent = e.code === 'permission-denied' ? 'Refusé (règles)' : 'Hors ligne'; $('pill').className = 'pill bad'; });
+  }, (e) => { $('pill').textContent = e.code === 'permission-denied' ? 'Refusé (règles)' : 'Hors ligne'; $('pill').className = 'mb-file bad'; });
   setInterval(pill, 5000);
 }
 function pill() {
   const p = $('pill');
-  if (!ST) { p.textContent = 'En attente du PC…'; p.className = 'pill bad'; return; }
-  if ((Date.now() - stAt) / 1000 > 150) { p.textContent = 'PC hors ligne ?'; p.className = 'pill bad'; return; }
-  p.textContent = (ST.sending ? '● PC en émission' : '● PC relié (arrêté)') + (ST.ver ? ' · v' + ST.ver : '');
-  p.className = 'pill ok';
+  if (!ST) { p.textContent = 'En attente du PC…'; p.className = 'mb-file bad'; return; }
+  if ((Date.now() - stAt) / 1000 > 150) { p.textContent = 'PC hors ligne ?'; p.className = 'mb-file bad'; return; }
+  p.textContent = (ST.sending ? '● PC en émission' : '● PC relié (arrêté)');
+  p.className = 'mb-file ok';
 }
 
 // ------------------------------------------------------------------ rendu
@@ -153,176 +176,443 @@ function renderAll() {
   if (ST && !F) w.textContent = '⚠ Le PC a ArtNet Generator v' + (ST.ver || '?') + '. La version complète demande la v2.6.0 ou plus : mets à jour l\'appli sur le PC.';
   renderTop();
   if (!ST) return;
+  document.body.classList.toggle('out-fixtures', fixMode());
+  document.body.classList.toggle('out-pixels', !fixMode());
   for (const i of [...SEL]) if (!ST.fx || !ST.fx[i]) SEL.delete(i);
-  if (zEdit > NZ()) zEdit = 0;
+  if (zEdit > NZ()) zEdit = fixMode() ? -1 : 0;
+  if (fixMode() && zEdit === 0) zEdit = -1;          // comme le PC v2.9 : plus de carte « Tous (hors zones) »
+  if (!fixMode()) zEdit = 0;
+  $('fixCount').textContent = (ST.fx || []).length;
   if (!F) return;
-  if (page === 'fx') renderFx();
-  if (page === 'pj') renderPj();
-  if (page === 'mem') renderMem();
-  if (page === 'seq') renderSeq();
-  if (page === 'fad') renderFad();
+  $('memCount').textContent = (F.mm || []).filter((m) => m.h).length;
+  renderFx(); renderInsp(); renderTable(); renderSnd(); renderMem(); renderSeq(); renderFad();
 }
+const selChanged = () => { if (ST && F) { zoneUI(); renderInsp(); renderTable(); if (curTab === 'seq') renderSeq(); } };
 
 function renderTop() {
   const on = !!(ST && ST.sending);
+  $('ver').textContent = ST && ST.ver ? 'v' + ST.ver : '';
   $('go').textContent = on ? '■ STOP' : '▶ START'; $('go').classList.toggle('on', on);
+  $('mbLive').classList.toggle('on', on); $('mbLive').title = on ? 'En émission' : 'Arrêté';
+  $('status').textContent = !ST ? 'PC non relié' : on ? 'Émission en cours (PC)' : 'Arrêté';
+  $('status').className = 'status' + (on ? ' on' : '');
   const bo = !!(ST && ST.bo);
   $('bo').textContent = bo ? 'BLACKOUT ACTIF' : 'BLACKOUT'; $('bo').classList.toggle('on', bo);
   if (ST && !recently('master')) $('master').value = Math.round((ST.master ?? 1) * 100);
-  $('masterV').textContent = $('master').value + ' %';
+  $('masterVal').textContent = $('master').value + ' %';
 }
 $('go').onclick = () => { if (!ST) return; op({ o: 'send', on: !ST.sending }); };
 $('bo').onclick = () => { if (!ST) return; op({ o: 'bo', on: !ST.bo }); ST.bo = !ST.bo; renderTop(); };
-$('master').oninput = () => { touch('master'); $('masterV').textContent = $('master').value + ' %'; op({ o: 'master', v: +$('master').value }, 'master'); };
+$('master').oninput = () => { touch('master'); $('masterVal').textContent = $('master').value + ' %'; op({ o: 'master', v: +$('master').value }, 'master'); };
 
-// ------------------------------------------------------------------ onglets
-document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => {
-  page = b.dataset.p;
-  document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
-  document.querySelectorAll('.page').forEach((s) => s.classList.toggle('on', s.id === 'p-' + page));
-  if (page === 'fad') op({ o: 'dmxView', u: +$('fadU').value || 1, p: +$('fadP').value || 1 }, 'dmxView');
+// ------------------------------------------------------------------ onglets (mêmes que le PC)
+function showTab(name) {
+  curTab = name;
+  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name));
+  if (name === 'fad') op({ o: 'dmxView', u: fadU(), p: fadP0() / 16 + 1 }, 'dmxView');
   renderAll();
-});
-
-// ------------------------------------------------------------------ plan des projecteurs (3 endroits)
-/** colorOf(i, f) : couleur de remplissage d'un rond (null = sombre). */
-function renderPlan(box, colorOf, onTap) {
-  const list = (ST && ST.fx) || [];
-  box.innerHTML = '';
-  if (!fixMode()) { box.innerHTML = '<span class="hint">Sortie « Pixels » : pas de projecteurs à sélectionner.</span>'; return; }
-  if (!list.length) { box.innerHTML = '<span class="hint">Aucun projecteur dans le patch du PC.</span>'; return; }
-  list.forEach((f, i) => {
-    const b = el('button', 'rd' + (SEL.has(i) ? ' sel' : ''));
-    const c = colorOf(i, f);
-    b.style.borderColor = zcol(f.z || 0);
-    if (c) b.style.background = c;
-    b.innerHTML = `<span>${esc(f.p)}</span><small>${esc(f.z ? zshort(f.z) : f.t || '')}</small>`;
-    b.title = f.n || '';
-    b.onclick = () => { if (SEL.has(i)) SEL.delete(i); else SEL.add(i); (onTap || renderAll)(); };
-    box.appendChild(b);
-  });
 }
-function selBar(box) {
-  box.innerHTML = '';
-  const n = SEL.size;
-  box.appendChild(el('span', 'hint', n ? `${n} sélectionné${n > 1 ? 's' : ''}` : 'Rien de sélectionné'));
-  const btn = (t, fn) => { const b = el('button', '', t); b.onclick = () => { fn(); renderAll(); }; box.appendChild(b); };
-  btn('Tout', () => { (ST.fx || []).forEach((_, i) => SEL.add(i)); });
-  btn('Rien', () => SEL.clear());
-  for (let z = 1; z <= NZ(); z++) {
-    const b = el('button', '', esc(zshort(z)));
-    b.style.borderColor = zcol(z);
-    b.onclick = () => { SEL.clear(); (ST.fx || []).forEach((f, i) => { if ((f.z || 0) === z) SEL.add(i); }); renderAll(); };
+document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+// ------------------------------------------------------------------ PREVIEW (dessinée comme sur le PC : grille ou plan de feu)
+// Pas de flux vidéo : la couleur d'un rond = sa couleur propre, sinon la couleur de l'effet de sa zone
+// (effets « couleur »), sinon gris. Dans l'onglet FX Editor : les couleurs de la Q affichée.
+const cv = $('preview'), ctx = cv.getContext('2d');
+let hits = [];
+let planView = lsGet('agr-full-plan') === '1';
+$('planGrid').onclick = () => { planView = false; lsSet('agr-full-plan', '0'); planBtns(); };
+$('planOn').onclick = () => { planView = true; lsSet('agr-full-plan', '1'); planBtns(); };
+function planBtns() { $('planGrid').classList.toggle('on', !planView); $('planOn').classList.toggle('on', planView); }
+planBtns();
+const hexRgb = (h) => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); if (!m) return null; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+function dotColor(f, i) {
+  if (curTab === 'seq') {
+    const sq = curSeq(), q = sq && sq.steps[qSel];
+    if (q) return hexRgb((q.fx && q.fx[i]) || q.all || '#000000');
+  }
+  let c = hexRgb(f.c);
+  if (!c) { const Z = zcfg(f.z || 0), m = FXS()[Z.mode]; c = m && m.c ? hexRgb(Z.color) : [70, 70, 76]; }
+  const d = (f.d ?? 100) / 100;
+  return c.map((v) => Math.round(v * d));
+}
+function drawSelection(cx, cy, d) {
+  const t = performance.now() / 1000;
+  const pulse = 0.55 + 0.45 * Math.sin(t * 6);
+  const r1 = d / 2 + 5, r2 = d / 2 + 10;
+  ctx.save();
+  const g = ctx.createRadialGradient(cx, cy, d / 2, cx, cy, r2 + 8);
+  g.addColorStop(0, `rgba(255,140,0,${0.45 * pulse})`);
+  g.addColorStop(1, 'rgba(255,140,0,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(cx, cy, r2 + 8, 0, Math.PI * 2); ctx.arc(cx, cy, d / 2, 0, Math.PI * 2, true); ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = '#ff8c00';
+  ctx.beginPath(); ctx.arc(cx, cy, r1, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 2; ctx.strokeStyle = `rgba(255,255,255,${0.6 + 0.4 * pulse})`;
+  ctx.setLineDash([6, 5]); ctx.lineDashOffset = -t * 30;
+  ctx.beginPath(); ctx.arc(cx, cy, r2, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  const bx = cx + (d / 2) * 0.72, by = cy - (d / 2) * 0.72, br = Math.max(8, Math.min(12, d * 0.12));
+  ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2);
+  ctx.fillStyle = '#ff8c00'; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke();
+  ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(bx - br * 0.45, by); ctx.lineTo(bx - br * 0.1, by + br * 0.4); ctx.lineTo(bx + br * 0.5, by - br * 0.4); ctx.stroke();
+  ctx.restore();
+}
+function infoInDot(f, cx, cy, d) {
+  let showK;
+  if (d >= 50) showK = ['zone', 'addr'];
+  else if (d >= 24) showK = ['zone'];
+  else return;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const fs = clamp(d * 0.19, 9, 18);
+  const zfs = showK.length > 1 ? fs * 1.3 : clamp(d * 0.3, 9, 20);
+  const rows = showK.map((k) => (k === 'zone' ? zfs * 1.25 : fs * 1.2));
+  let y = cy - rows.reduce((a, b) => a + b, 0) / 2;
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  showK.forEach((k, j) => {
+    const h = rows[j], ym = y + h / 2;
+    if (k === 'zone') {
+      const label = f.z ? zshort(f.z) : 'Tous';
+      ctx.font = `800 ${zfs}px Segoe UI, system-ui, sans-serif`;
+      const w = Math.min(d * 0.82, ctx.measureText(label).width + zfs * 0.9), hh = zfs * 1.15;
+      ctx.fillStyle = f.z ? zcol(f.z) : 'rgba(40,40,44,0.85)';
+      ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = Math.max(1, zfs / 9);
+      ctx.beginPath(); ctx.roundRect(cx - w / 2, ym - hh / 2, w, hh, hh / 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = f.z ? '#000' : '#ddd';
+      ctx.fillText(label, cx, ym + 1, w * 0.9);
+    } else {
+      const [u, a] = String(f.p || '').split('.');
+      const text = `U${u}·${String(a || '').padStart(3, '0')}`;
+      ctx.font = `700 ${fs}px Consolas, monospace`;
+      ctx.lineWidth = Math.max(2, fs / 4); ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+      ctx.strokeText(text, cx, ym, d * 0.86);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(text, cx, ym, d * 0.86);
+    }
+    y += h;
+  });
+  ctx.restore();
+}
+function dot(f, i, cx, cy, d, halo) {
+  const c = dotColor(f, i);
+  if (c && (c[0] + c[1] + c[2]) > 30) {
+    const g = ctx.createRadialGradient(cx, cy, d * 0.3, cx, cy, d * halo);
+    g.addColorStop(0, `rgba(${c[0]},${c[1]},${c[2]},0.35)`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx, cy, d * halo, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.beginPath(); ctx.arc(cx, cy, d / 2, 0, Math.PI * 2);
+  ctx.fillStyle = c ? `rgb(${c[0]},${c[1]},${c[2]})` : '#300'; ctx.fill();
+  ctx.lineWidth = SEL.has(i) ? 3 : 2; ctx.strokeStyle = '#46464c'; ctx.stroke();
+  if (SEL.has(i)) drawSelection(cx, cy, d);
+  infoInDot(f, cx, cy, d);
+}
+function drawFixtures(W, H) {
+  const list = ST.fx || [], n = list.length;
+  const pad = 12, top = 34, w = W - 2 * pad, h = H - 2 * pad - top;
+  const cols = Math.max(1, Math.ceil(Math.sqrt(n * w / Math.max(1, h))));
+  const rows = Math.ceil(n / cols);
+  const cell = Math.min(w / cols, h / rows);
+  if (cell < 4) return;
+  const labels = cell >= 48;
+  const nfs = Math.min(13, Math.max(9, cell / 7));
+  const textH = labels ? nfs + 7 : 0;
+  const d = Math.max(3, Math.min(cell - 26, cell - textH - 24));
+  for (let i = 0; i < n; i++) {
+    const f = list[i];
+    const cx = pad + (i % cols) * cell + cell / 2;
+    const cy = pad + top + Math.floor(i / cols) * cell + (cell - textH) / 2;
+    hits.push({ x: cx, y: cy, r: Math.max(d / 2, 8), i });
+    dot(f, i, cx, cy, d, 0.75);
+    if (labels) {
+      ctx.font = `${nfs}px Segoe UI, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillStyle = '#aaa';
+      ctx.fillText(f.n || '', cx, cy + d / 2 + 5, cell - 6);
+    }
+  }
+}
+/** Plan de feu : même géométrie que plan.js (le fond importé reste sur le PC : trop lourd pour Firebase). */
+function drawPlan(W, H) {
+  const list = ST.fx || [];
+  const pb = $('planBar'), top = pb.offsetTop + pb.offsetHeight + 10, pad = 12;
+  const out = list.map((f, i) => i).filter((i) => !Number.isFinite(list[i].x));
+  const trayW = out.length ? 140 : 0;
+  const R = { x: pad + trayW, y: top, w: Math.max(10, W - pad - trayW - pad), h: Math.max(10, H - top - pad) };
+  ctx.save();
+  ctx.strokeStyle = '#3a3a40'; ctx.setLineDash([6, 6]); ctx.strokeRect(R.x + .5, R.y + .5, R.w - 1, R.h - 1);
+  ctx.setLineDash([]); ctx.restore();
+  const d = Math.max(14, Math.min(90, Math.min(R.w, R.h) / 14));
+  list.forEach((f, i) => {
+    if (!Number.isFinite(f.x)) return;
+    const cx = R.x + f.x * R.w, cy = R.y + f.y * R.h;
+    hits.push({ x: cx, y: cy, r: Math.max(d / 2, 9), i });
+    dot(f, i, cx, cy, d, 0.9);
+    if (d >= 22) {
+      ctx.font = '11px Segoe UI, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = '#aaa';
+      ctx.fillText(f.n || '', cx, cy + d / 2 + 4, 120);
+    }
+  });
+  if (trayW) {
+    const tx = 12, tw = trayW - 10;
+    ctx.fillStyle = 'rgba(255,255,255,.04)'; ctx.fillRect(tx, R.y, tw, H - R.y - 12);
+    ctx.fillStyle = '#ff8c00'; ctx.font = '700 11px Segoe UI, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText('À PLACER (PC)', tx + 8, R.y + 6);
+    out.sort((a, b) => ((list[a].z || 99) - (list[b].z || 99)));
+    let y = R.y + 30;
+    for (const i of out) {
+      if (y > H - 24) break;
+      const f = list[i], cx = tx + 16, cy = y;
+      hits.push({ x: cx, y: cy, r: 9, i, box: { x0: tx, x1: tx + tw, y0: cy - 11, y1: cy + 11 } });
+      dot(f, i, cx, cy, 16, 0.9);
+      ctx.font = '12px Segoe UI, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = SEL.has(i) ? '#ff8c00' : '#ccc';
+      ctx.fillText(f.n || '', cx + 16, cy, tw - 40);
+      y += 24;
+    }
+  }
+}
+function draw() {
+  const dpr = (window.devicePixelRatio || 1) * (window.innerWidth / DESIGN_W);
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  hits = [];
+  ctx.fillStyle = '#777'; ctx.font = '15px Segoe UI, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  if (!ST) ctx.fillText('En attente du PC…', 20, 50);
+  else if (!fixMode()) ctx.fillText('Sortie « Pixels » : l\'image des bandes reste sur le PC (pas de vidéo vers la tablette).', 20, 20);
+  else if (!(ST.fx || []).length) ctx.fillText('Aucun projecteur — ajoute-les avec ＋ dans l\'onglet Projecteurs du PC', 20, 50);
+  else if (planView) drawPlan(W, H); else drawFixtures(W, H);
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+// Sélection : toucher un rond = le (dé)sélectionner (pas de Ctrl sur tablette) ; glisser = rectangle ; toucher le vide = rien
+const cvPos = (e) => { const r = cv.getBoundingClientRect(), k = cv.clientWidth / (r.width || 1); return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
+let band = null;
+cv.addEventListener('pointerdown', (e) => {
+  if (!ST || !fixMode()) return;
+  const p = cvPos(e);
+  band = { id: e.pointerId, x0: p.x, y0: p.y, x1: p.x, y1: p.y, on: false };
+});
+cv.addEventListener('pointermove', (e) => {
+  if (!band || e.pointerId !== band.id) return;
+  const p = cvPos(e);
+  band.x1 = Math.min(cv.clientWidth, Math.max(0, p.x)); band.y1 = Math.min(cv.clientHeight, Math.max(0, p.y));
+  if (!band.on && Math.hypot(band.x1 - band.x0, band.y1 - band.y0) > 6) { band.on = true; try { cv.setPointerCapture(e.pointerId); } catch { /* */ } }
+  if (!band.on) return;
+  const xa = Math.min(band.x0, band.x1), xb = Math.max(band.x0, band.x1), ya = Math.min(band.y0, band.y1), yb = Math.max(band.y0, band.y1);
+  SEL = new Set(hits.filter((h) => !h.box && h.x + h.r * 0.6 >= xa && h.x - h.r * 0.6 <= xb && h.y + h.r * 0.6 >= ya && h.y - h.r * 0.6 <= yb).map((h) => h.i));
+  const box = $('selBox');
+  box.hidden = false;
+  box.style.left = (cv.offsetLeft + xa) + 'px'; box.style.top = (cv.offsetTop + ya) + 'px';
+  box.style.width = (xb - xa) + 'px'; box.style.height = (yb - ya) + 'px';
+});
+const bandEnd = (e) => {
+  if (!band || e.pointerId !== band.id) return;
+  const b = band; band = null;
+  if (b.on) { $('selBox').hidden = true; inspQuiet = false; selChanged(); return; }
+  const h = hits.find((p) => (b.x0 - p.x) ** 2 + (b.y0 - p.y) ** 2 <= p.r ** 2 || (p.box && b.x0 >= p.box.x0 && b.x0 <= p.box.x1 && b.y0 >= p.box.y0 && b.y0 < p.box.y1));
+  if (!h) SEL.clear();
+  else { if (inspQuiet) SEL.clear(); if (SEL.has(h.i)) SEL.delete(h.i); else SEL.add(h.i); }
+  inspQuiet = false;
+  selChanged();
+};
+cv.addEventListener('pointerup', bandEnd);
+cv.addEventListener('pointercancel', bandEnd);
+
+// ------------------------------------------------------------------ INSPECTEUR (panneau du / des projos sélectionnés, dans la preview)
+$('inspSw').querySelectorAll('button').forEach((b) => b.onclick = () => { $('inspColor').value = b.dataset.c; $('inspOwn').checked = true; touch('insp'); op({ o: 'fix', i: [...SEL], c: b.dataset.c }); });
+$('inspColor').oninput = () => { $('inspOwn').checked = true; touch('insp'); op({ o: 'fix', i: [...SEL], c: $('inspColor').value }, 'inspC'); };
+$('inspOwn').onchange = () => { touch('insp'); op({ o: 'fix', i: [...SEL], c: $('inspOwn').checked ? $('inspColor').value : null }); };
+$('inspDim').oninput = () => { touch('insp'); $('inspDimVal').textContent = $('inspDim').value + ' %'; op({ o: 'fix', i: [...SEL], d: +$('inspDim').value }, 'inspD'); };
+$('inspReset').onclick = () => op({ o: 'fix', i: [...SEL], c: null, d: 100 });
+$('inspClose').onclick = () => { SEL.clear(); selChanged(); };
+function renderInsp() {
+  const list = [...SEL].map((i) => ST.fx[i]).filter(Boolean);
+  const showI = list.length > 0 && fixMode() && !inspQuiet && curTab !== 'seq';
+  $('insp').classList.toggle('hidden', !showI);
+  if (!showI) return;
+  const f = list[0];
+  $('inspTitle').textContent = list.length === 1 ? `${f.n}  ·  ${f.p.split('.')[0]}.${String(f.p.split('.')[1] || '').padStart(3, '0')}` : `${list.length} projecteurs sélectionnés`;
+  if (!recently('insp')) {
+    $('inspOwn').checked = !!f.c;
+    if (f.c) $('inspColor').value = f.c;
+    $('inspDim').value = f.d ?? 100; $('inspDimVal').textContent = (f.d ?? 100) + ' %';
+  }
+  const zs = new Set(list.map((x) => x.z || 0)), one = zs.size === 1 ? [...zs][0] : -1;
+  const box = $('inspZone');
+  const sig = NZ() + '|' + (ST.zones || []).map((Z) => Z.nm).join('|');
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig; box.innerHTML = '';
+    for (let z = 0; z <= NZ(); z++) {
+      const b = el('button');
+      b.dataset.z = z; b.textContent = z ? zshort(z) : '—';
+      b.title = z ? zoneLabel(z) : 'Aucune zone (suit « Tous »)';
+      b.style.borderColor = z ? zcol(z) : ''; if (z) b.style.color = zcol(z);
+      b.onclick = () => op({ o: 'fix', i: [...SEL], z });
+      box.appendChild(b);
+    }
+  }
+  box.querySelectorAll('button').forEach((b) => { const z = +b.dataset.z, on = z === one; b.classList.toggle('on', on); b.style.background = on ? (z ? zcol(z) : '#888') : ''; });
+}
+
+// ------------------------------------------------------------------ EFFETS : zones (« 1 Qui ? »)
+function pickZone(z) {
+  zEdit = z;
+  if (fixMode()) { inspQuiet = true; SEL = new Set((ST.fx || []).map((f, i) => (z === -1 || (f.z || 0) === z ? i : -1)).filter((i) => i >= 0)); }
+  renderAll();
+}
+function renameZone(z) { const v = prompt('Nom de la zone ' + z + ' (vide = « Zone ' + z + ' »)', znm(z)); if (v !== null) op({ o: 'zRen', z, n: v }); }
+function buildZoneCards() {
+  const box = $('zones');
+  const sig = NZ() + '|' + ((ST.zc || ZC).join());
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig; box.innerHTML = '';
+  const order = [-1, ...Array.from({ length: NZ() }, (_, k) => k + 1), 0];
+  for (const z of order) {
+    const b = el('div', 'zcard' + (z === -1 ? ' zall' : z === 0 ? ' zrest' : ''));
+    b.dataset.z = z;
+    const zc = ST.zc || ZC;
+    const dotBg = z === -1 ? 'conic-gradient(' + zc.slice(0, Math.max(2, NZ() + 1)).join(',') + ')' : zcol(z);
+    b.innerHTML = `<i style="background:${dotBg}"></i><b></b><span class="cnt"></span><small></small>` +
+      (z > 0 ? '<span class="zact"><button class="zact-b" data-a="ren" title="Renommer">✎</button><button class="zact-b" data-a="del" title="Supprimer la zone">✕</button></span>' : '');
+    b.addEventListener('click', (e) => {
+      const a = e.target.closest('.zact-b');
+      if (a) {
+        e.stopPropagation();
+        if (a.dataset.a === 'ren') renameZone(z);
+        else {
+          const n = (ST.fx || []).filter((f) => (f.z || 0) === z).length;
+          if (confirm(`Supprimer « ${zname(z)} » ?` + (n ? ` Ses ${n} projos repassent dans « Tous ».` : ''))) { op({ o: 'zDel', z }); if (zEdit >= z) zEdit = zEdit === z ? -1 : zEdit - 1; }
+        }
+        return;
+      }
+      pickZone(z);
+    });
+    b.addEventListener('dblclick', () => { if (z > 0) renameZone(z); });
     box.appendChild(b);
   }
 }
+function allSame() { const used = new Set(); (ST.fx || []).forEach((f) => used.add(zcfg(f.z || 0).mode)); return used.size <= 1; }
+function zoneUI() {
+  buildZoneCards();
+  const fm = fixMode();
+  const cnt = new Array(NZ() + 1).fill(0);
+  (ST.fx || []).forEach((f) => { if ((f.z || 0) < cnt.length) cnt[f.z || 0]++; });
+  $('zones').querySelectorAll('.zcard').forEach((b) => {
+    const z = +b.dataset.z;
+    b.hidden = fm ? z === 0 : z !== 0;
+    b.classList.toggle('on', z === zEdit);
+    b.classList.toggle('empty', z > 0 && !cnt[z]);
+    const n = (ST.fx || []).length;
+    if (z === -1) {
+      b.querySelector('b').textContent = 'Tous';
+      b.querySelector('.cnt').textContent = n + ' projo' + (n > 1 ? 's' : '');
+      b.querySelector('small').textContent = allSame() ? fxName(zcfg((ST.fx[0] || {}).z || 0).mode) : 'effets différents';
+      return;
+    }
+    b.querySelector('b').textContent = zname(z);
+    b.querySelector('.cnt').textContent = fm ? cnt[z] + ' projo' + (cnt[z] > 1 ? 's' : '') : '';
+    b.querySelector('small').textContent = z && !cnt[z] ? 'vide' : fxName(zcfg(z).mode);
+  });
+  const nSel = [...SEL].filter((i) => ST.fx[i] && (ST.fx[i].z || 0) !== zEdit).length;
+  const btn = $('zAssign');
+  btn.hidden = !fm || zEdit === -1;
+  btn.disabled = !nSel;
+  btn.textContent = !nSel ? 'Sélectionne des projos dans la preview' :
+    zEdit ? `↓ Mettre les ${nSel} projo${nSel > 1 ? 's' : ''} sélectionné${nSel > 1 ? 's' : ''} dans la ${zname(zEdit)}` :
+      `↓ Remettre ${nSel} projo${nSel > 1 ? 's' : ''} dans « Tous »`;
+  $('zHelp').textContent = fm ? 'Toucher une zone = la régler + voir ses projos. Toucher les ronds de la preview pour choisir des projos.'
+    : 'Passe en sortie « Projecteurs » (sur le PC) pour découper en zones.';
+  const zmax = F.zmax || 16, add = $('zAdd');
+  add.hidden = !fm;
+  add.disabled = NZ() >= zmax;
+  add.textContent = NZ() >= zmax ? `${zmax} zones au maximum` : SEL.size ? `＋ Nouvelle zone avec les ${SEL.size} projo${SEL.size > 1 ? 's' : ''} sélectionné${SEL.size > 1 ? 's' : ''}` : '＋ Ajouter une zone';
+  $('fxTarget').textContent = zname(zEdit);
+  $('fxTarget').style.color = zEdit ? zcol(zEdit) : '';
+}
+$('zAdd').onclick = () => { op({ o: 'zAdd', sel: [...SEL] }); zEdit = NZ() + 1; SEL.clear(); };
+$('zAssign').onclick = () => { op({ o: 'zSet', z: zEdit, sel: [...SEL] }); SEL.clear(); };
 
-// ------------------------------------------------------------------ EFFETS
-function swatches(box, onPick, black) {
-  box.innerHTML = '';
-  for (const c of black ? [...PRESETS, '#000000'] : PRESETS) {
+// ------------------------------------------------------------------ EFFETS : réglages (« 2 Effet de … »)
+function swatchesInto(box, list, onPick) {
+  for (const c of list) {
     const b = el('button', c === '#000000' ? 'blk' : '');
     b.style.background = c; b.title = c === '#000000' ? 'Noir (éteint)' : c;
     b.onclick = (e) => { e.preventDefault(); onPick(c); };
     box.appendChild(b);
   }
 }
-swatches($('colorSw'), (c) => { $('color').value = c; sendColor(); });
+swatchesInto($('fxSw'), PRESETS, (c) => { $('color').value = c; sendColor(); });
 function sendColor() { touch('color' + zEdit); op({ o: 'color', z: zEdit, c: $('color').value }, 'color' + zEdit); }
 $('color').oninput = sendColor;
-$('speed').oninput = () => { touch('speed' + zEdit); $('speedV').textContent = '×' + ($('speed').value / 20).toFixed(2); op({ o: 'speed', z: zEdit, v: +$('speed').value }, 'speed' + zEdit); };
-$('fade').oninput = () => { touch('fade'); $('fadeV').textContent = fadeTxt($('fade').value); op({ o: 'fade', v: +$('fade').value }, 'fade'); };
+$('speed').oninput = () => { touch('speed' + zEdit); $('speedVal').textContent = '×' + ($('speed').value / 20).toFixed(2); op({ o: 'speed', z: zEdit, v: +$('speed').value }, 'speed' + zEdit); };
+$('fade').oninput = () => { touch('fade'); $('fadeVal').textContent = fadeTxt($('fade').value); op({ o: 'fade', v: +$('fade').value }, 'fade'); };
 const fadeTxt = (v) => (+v ? (v / 10).toFixed(1) + ' s' : 'aucun');
 $('width').onchange = () => { touch('width' + zEdit); op({ o: 'width', z: zEdit, v: +$('width').value || 1 }); };
-$('bandSeg').querySelectorAll('button').forEach((b) => b.onclick = () => { touch('band' + zEdit); op({ o: 'band', z: zEdit, b: b.dataset.b }); markSeg($('bandSeg'), 'b', b.dataset.b); });
-const markSeg = (box, k, v) => box.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset[k] === String(v)));
+document.querySelectorAll('.bandsel button').forEach((b) => b.onclick = (e) => { e.preventDefault(); touch('band' + zEdit); op({ o: 'band', z: zEdit, b: b.dataset.b }); markBand(b.dataset.b); });
+const markBand = (v) => document.querySelectorAll('.bandsel button').forEach((x) => x.classList.toggle('on', x.dataset.b === v));
 
 function renderFx() {
-  // zones
-  const zb = $('zones'); zb.innerHTML = '';
-  const cnt = new Array(NZ() + 1).fill(0);
-  (ST.fx || []).forEach((f) => { if ((f.z || 0) < cnt.length) cnt[f.z || 0]++; });
-  const order = fixMode() ? [-1, ...Array.from({ length: NZ() }, (_, k) => k + 1), 0] : [0];
-  for (const z of order) {
-    const Z = z >= 0 ? ST.zones[z] : null;
-    const card = el('button', 'zc' + (z === zEdit ? ' on' : '') + (z > 0 && !cnt[z] ? ' empty' : ''));
-    const n = z === -1 ? (ST.fx || []).length : cnt[z];
-    card.innerHTML = `<i style="background:${z === -1 ? 'conic-gradient(' + ((ST.zc || ZC).slice(0, Math.max(2, NZ() + 1)).join(',')) + ')' : zcol(z)}"></i>` +
-      `<span class="t"><b>${esc(zname(z))}</b><small>${fixMode() ? n + ' projo' + (n > 1 ? 's' : '') + ' · ' : ''}${esc(z === -1 ? '' : z > 0 && !cnt[z] ? 'vide' : fxName(Z.mode))}</small></span>`;
-    if (z > 0) {
-      const r = el('button', 'a', '✎'), d = el('button', 'a', '✕');
-      r.onclick = (e) => { e.stopPropagation(); const v = prompt('Nom de la zone ' + z + ' (vide = « Zone ' + z + ' »)', znm(z)); if (v !== null) op({ o: 'zRen', z, n: v }); };
-      d.onclick = (e) => { e.stopPropagation(); if (confirm(`Supprimer « ${zname(z)} » ?` + (cnt[z] ? ` Ses ${cnt[z]} projos repassent dans « Tous ».` : ''))) { op({ o: 'zDel', z }); if (zEdit >= z) zEdit = zEdit === z ? 0 : zEdit - 1; } };
-      card.append(r, d);
-    }
-    card.onclick = () => { zEdit = z; renderFx(); };
-    zb.appendChild(card);
-  }
-  const add = $('zAdd');
-  add.hidden = !fixMode();
-  add.disabled = NZ() >= (F.zmax || 16);
-  add.textContent = NZ() >= (F.zmax || 16) ? 'Nombre maximum de zones atteint' : SEL.size ? `＋ Nouvelle zone avec les ${SEL.size} projo${SEL.size > 1 ? 's' : ''} sélectionné${SEL.size > 1 ? 's' : ''}` : '＋ Ajouter une zone';
-  add.onclick = () => { op({ o: 'zAdd', sel: [...SEL] }); zEdit = NZ() + 1; SEL.clear(); };
-  const nSel = [...SEL].filter((i) => ST.fx[i] && (ST.fx[i].z || 0) !== zEdit).length;
-  const zs = $('zSet');
-  zs.hidden = !fixMode() || zEdit === -1;
-  zs.disabled = !nSel;
-  zs.textContent = !nSel ? 'Sélectionne des projos ci-dessous' : zEdit ? `↓ Mettre les ${nSel} projos dans « ${zname(zEdit)} »` : `↓ Remettre ${nSel} projos dans « Tous »`;
-  zs.onclick = () => { op({ o: 'zSet', z: zEdit, sel: [...SEL] }); SEL.clear(); };
-  renderPlan($('planFx'), (i, f) => f.c || null);
-
-  // réglages de l'effet de la zone affichée
+  zoneUI();
   const Z = zcfg(zEdit), m = FXS()[Z.mode] || {};
-  $('tgtZ').textContent = zname(zEdit); $('tgtZ').style.color = zEdit ? zcol(zEdit) : '';
-  $('tgtFx').textContent = zEdit === -1 && !allSame() ? 'effets différents' : fxName(Z.mode);
+  $('fxName').textContent = zEdit === -1 && !allSame() ? 'effets différents' : fxName(Z.mode);
   if (!recently('color' + zEdit) && document.activeElement !== $('color')) $('color').value = Z.color || '#ff0000';
-  if (!recently('speed' + zEdit)) { $('speed').value = Math.round((+Z.speed || 1) * 20); $('speedV').textContent = '×' + (+Z.speed || 1).toFixed(2); }
-  if (!recently('fade')) { $('fade').value = Math.round((ST.fade ?? 1) * 10); $('fadeV').textContent = fadeTxt($('fade').value); }
+  if (!recently('speed' + zEdit)) { $('speed').value = Math.round((+Z.speed || 1) * 20); $('speedVal').textContent = '×' + (+Z.speed || 1).toFixed(2); }
+  if (!recently('fade')) { $('fade').value = Math.round((ST.fade ?? 1) * 10); $('fadeVal').textContent = fadeTxt($('fade').value); }
   if (!recently('width' + zEdit) && document.activeElement !== $('width')) $('width').value = Z.w || 8;
-  $('widthU').textContent = fixMode() ? '(projecteurs)' : '(pixels)';
+  $('widthUnit').textContent = fixMode() ? '(projecteurs)' : '(pixels)';
   $('kColor').classList.toggle('off', !m.c);
   $('kWidth').classList.toggle('off', !m.w);
-  $('kBand').hidden = !m.b;
-  if (!recently('band' + zEdit)) markSeg($('bandSeg'), 'b', Z.band || 'bass');
-  $('kOpt').hidden = !m.o;
+  $('kBand').classList.toggle('off', !m.b);
+  if (!recently('band' + zEdit)) markBand(Z.band || 'bass');
+  $('kOpt').classList.toggle('off', !m.o);
   if (m.o) {
     $('optLbl').textContent = m.ol || 'Option';
-    const cur = m.o.some(([v]) => v === Z.opt) ? Z.opt : m.od;
-    const box = $('optSeg'); box.innerHTML = '';
-    for (const [v, l] of m.o) { const b = el('button', v === cur ? 'on' : '', esc(l)); b.onclick = () => { op({ o: 'opt', z: zEdit, v }); markSeg(box, 'v', v); b.classList.add('on'); }; b.dataset.v = v; box.appendChild(b); }
+    const box = $('optSel'), sig = m.o.map(([v]) => v).join();
+    if (box.dataset.sig !== sig) {
+      box.dataset.sig = sig;
+      box.innerHTML = m.o.map(([v, l]) => `<button data-o="${esc(v)}">${esc(l)}</button>`).join('');
+      box.querySelectorAll('button').forEach((b) => b.onclick = (e) => { e.preventDefault(); touch('opt' + zEdit); op({ o: 'opt', z: zEdit, v: b.dataset.o }); box.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); });
+    }
+    if (!recently('opt' + zEdit)) { const cur = m.o.some(([v]) => v === Z.opt) ? Z.opt : m.od; box.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.o === cur)); }
   }
   renderMods(Z);
   renderTiles(Z.mode);
 }
-function allSame() { const used = new Set(); (ST.fx || []).forEach((f) => used.add(zcfg(f.z || 0).mode)); return used.size <= 1; }
 
+// Modificateurs (même tableau que le PC)
 function renderMods(Z) {
   const raw = (F.raw || []).includes(Z.mode), seq = typeof Z.mode === 'string' && Z.mode.startsWith('seq:');
   $('modsBox').hidden = raw;
   if (raw) return;
   const m = modsOf(Z), fx = FXS()[Z.mode] || {};
   let n = 0;
-  const grid = $('modGrid');
-  if (!grid.children.length) buildMods();
   for (const d of MOD_ALL) {
-    const row = grid.querySelector(`.mrow[data-k="${d.k}"]`), v = m[d.k] ?? d.d, act = v !== d.d;
+    const row = document.querySelector(`.modrow[data-k="${d.k}"]`), v = m[d.k] ?? d.d, act = v !== d.d;
     if (act) n++;
     row.classList.toggle('act', act);
     row.classList.toggle('dis', (seq && ['dir', 'mir', 'seg', 'grp', 'off', 'wave', 'steps', 'xf'].includes(d.k)) || (d.need && !m[d.need]) || (d.k === 'fond' && !fx.c));
     if (d.o) row.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(v)));
     else if (!recently('mod' + zEdit + d.k)) { row.querySelector('input').value = v; row.querySelector('b').textContent = d.f(v); }
   }
-  $('modsN').textContent = n ? '· ' + n + ' actif' + (n > 1 ? 's' : '') : '';
+  $('modsCount').textContent = n ? n + ' actif' + (n > 1 ? 's' : '') : '';
 }
-function buildMods() {
+(function buildMods() {
   const grid = $('modGrid');
   for (const [g, list] of MODS) {
-    const box = el('div', '', `<h5>${g}</h5>`);
+    const box = el('div', 'modgrp', `<h5>${g}</h5>`);
     for (const d of list) {
-      const row = el('div', 'mrow'); row.dataset.k = d.k;
+      const row = el('div', 'modrow'); row.dataset.k = d.k;
       if (d.o) {
-        row.innerHTML = `<span>${d.l}</span><span class="seg">${d.o.map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('')}</span>`;
-        row.querySelectorAll('button').forEach((b) => b.onclick = () => {
+        row.innerHTML = `<span>${d.l}</span><span class="optsel">${d.o.map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('')}</span>`;
+        row.querySelectorAll('button').forEach((b) => b.onclick = (e) => {
+          e.preventDefault();
           op({ o: 'mod', z: zEdit, k: d.k, v: d.o.find(([x]) => String(x) === b.dataset.v)[0] });
           row.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
         });
@@ -336,87 +626,216 @@ function buildMods() {
     }
     grid.appendChild(box);
   }
-  const rec = $('recipes');
-  for (const [l, m] of RECIPES) { const b = el('button', '', l); b.onclick = () => op({ o: 'mods', z: zEdit, m, add: true }); rec.appendChild(b); }
-  const rnd = el('button', '', '🎲 Surprise'); rnd.onclick = () => op({ o: 'modsRnd', z: zEdit }); rec.appendChild(rnd);
-  const rs = el('button', '', '↺ Cet effet'); rs.onclick = () => op({ o: 'mods', z: zEdit, m: {} }); rec.appendChild(rs);
-  const ra = el('button', '', '✕ Enlever tous les modificateurs');
-  ra.onclick = () => { if (confirm('Enlever les modificateurs de TOUS les effets, dans toutes les zones ?')) op({ o: 'modsNone' }); };
+  const rec = $('modRecipes');
+  for (const [l, m] of RECIPES) { const b = el('button', '', l); b.onclick = (e) => { e.preventDefault(); op({ o: 'mods', z: zEdit, m, add: true }); }; rec.appendChild(b); }
+  const rnd = el('button', '', '🎲 Surprise'); rnd.onclick = (e) => { e.preventDefault(); op({ o: 'modsRnd', z: zEdit }); }; rec.appendChild(rnd);
+  const rs = el('button', 'reset', '↺ Cet effet'); rs.onclick = (e) => { e.preventDefault(); op({ o: 'mods', z: zEdit, m: {} }); }; rec.appendChild(rs);
+  const ra = el('button', 'resetall', '✕ Enlever tous les modificateurs');
+  ra.onclick = (e) => { e.preventDefault(); if (confirm('Enlever les modificateurs de TOUS les effets, dans toutes les zones ?')) op({ o: 'modsNone' }); };
   rec.appendChild(ra);
-}
+  $('modsBox').open = lsGet('agr-full-mods') === '1';
+  $('modsBox').addEventListener('toggle', () => lsSet('agr-full-mods', $('modsBox').open ? '1' : '0'));
+})();
+
+// Tuiles d'effets : construites une fois (et quand la liste change), comme le PC
 function renderTiles(cur) {
-  const box = $('tiles'); box.innerHTML = '';
-  const add = (title, items) => {
-    if (!items.length) return;
-    const c = el('div', 'cat', `<h4>${esc(title)}</h4>`), g = el('div', 'grid');
-    for (const [id, ic, nm, usesC] of items) {
-      const b = el('button', 'tile' + (id === cur ? ' on' : ''), `<span class="ic">${ic}</span><span class="nm">${esc(nm)}</span>${usesC ? '<i></i>' : ''}`);
-      b.onclick = () => { op({ o: 'fx', z: zEdit, id }); box.querySelectorAll('.tile').forEach((t) => t.classList.toggle('on', t === b)); };
+  const sig = JSON.stringify([(F.fcats || []).map(([c, ids]) => c + ids.length), seqs().map((q) => q.id + q.name)]);
+  const box = $('tiles');
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    const g = document.querySelector('#myfx .grid'); g.innerHTML = '';
+    $('myfx').hidden = !seqs().length;
+    for (const q of seqs()) {
+      const b = el('button', 'tile mine', '<span class="ic">🎬</span><span class="nm"></span>');
+      b.dataset.mode = 'seq:' + q.id; b.querySelector('.nm').textContent = q.name;
+      b.onclick = () => tileGo(b);
       g.appendChild(b);
     }
-    c.appendChild(g); box.appendChild(c);
-  };
-  add('Mes effets', seqs().map((q) => ['seq:' + q.id, '🎬', q.name, 0]));
-  for (const [cat, ids] of F.fcats || []) {
-    if (cat === 'Tests' && zEdit !== 0) continue;               // effets de test : seulement pour « Tous »
-    add(cat, ids.filter((id) => FXS()[id]).map((id) => [id, FXS()[id].i, FXS()[id].n, FXS()[id].c]));
+    box.querySelectorAll('.cat:not(#myfx)').forEach((c) => c.remove());
+    for (const [cat, ids] of F.fcats || []) {
+      const c = el('div', 'cat', `<h4>${esc(cat)}</h4><div class="grid"></div>`);
+      c.dataset.cat = cat;
+      for (const id of ids) {
+        const m = FXS()[id]; if (!m) continue;
+        const b = el('button', 'tile', `<span class="ic">${m.i}</span><span class="nm"></span>${m.c ? '<i class="usesc"></i>' : ''}`);
+        b.dataset.mode = id; b.title = m.c ? 'Utilise la couleur choisie' : '';
+        b.querySelector('.nm').textContent = m.n;
+        b.onclick = () => tileGo(b);
+        c.querySelector('.grid').appendChild(b);
+      }
+      box.appendChild(c);
+    }
   }
+  if (!recently('fx' + zEdit)) box.querySelectorAll('.tile').forEach((t) => t.classList.toggle('on', t.dataset.mode === cur));
+  box.querySelectorAll('.cat[data-cat="Tests"]').forEach((c) => c.classList.toggle('hide', zEdit !== 0));
 }
+function tileGo(b) { touch('fx' + zEdit); op({ o: 'fx', z: zEdit, id: b.dataset.mode }); $('tiles').querySelectorAll('.tile').forEach((t) => t.classList.toggle('on', t === b)); }
 
-// ------------------------------------------------------------------ PROJECTEURS
-swatches($('inspSw'), (c) => { $('inspColor').value = c; $('inspOwn').checked = true; op({ o: 'fix', i: [...SEL], c }); });
-$('inspColor').oninput = () => { $('inspOwn').checked = true; touch('insp'); op({ o: 'fix', i: [...SEL], c: $('inspColor').value }, 'inspC'); };
-$('inspOwn').onchange = () => op({ o: 'fix', i: [...SEL], c: $('inspOwn').checked ? $('inspColor').value : null });
-$('inspDim').oninput = () => { touch('insp'); $('inspDimV').textContent = $('inspDim').value + ' %'; op({ o: 'fix', i: [...SEL], d: +$('inspDim').value }, 'inspD'); };
-$('inspReset').onclick = () => op({ o: 'fix', i: [...SEL], c: null, d: 100 });
-$('inspX').onclick = () => { SEL.clear(); renderAll(); };
-function renderPj() {
-  selBar($('selbarPj'));
-  renderPlan($('planPj'), (i, f) => f.c || null);
-  const list = [...SEL].map((i) => ST.fx[i]).filter(Boolean);
-  $('insp').hidden = !list.length || !fixMode();
-  if (!list.length) return;
-  const f = list[0];
-  $('inspT').textContent = list.length === 1 ? `${f.n} · ${f.p}` : `${list.length} projecteurs sélectionnés`;
-  if (!recently('insp')) {
-    $('inspOwn').checked = !!f.c;
-    if (f.c) $('inspColor').value = f.c;
-    $('inspDim').value = f.d ?? 100; $('inspDimV').textContent = (f.d ?? 100) + ' %';
-  }
-  const zs = new Set(list.map((x) => x.z || 0)), one = zs.size === 1 ? [...zs][0] : -1;
-  const box = $('inspZ'); box.innerHTML = '';
-  for (let z = 0; z <= NZ(); z++) {
-    const b = el('button', z === one ? 'on' : '', esc(z ? zshort(z) : '—'));
-    b.title = z ? zname(z) : 'Aucune zone (suit « Tous »)';
-    if (z) { b.style.borderColor = zcol(z); if (z !== one) b.style.color = zcol(z); }
-    b.onclick = () => op({ o: 'fix', i: [...SEL], z });
-    box.appendChild(b);
-  }
+// ------------------------------------------------------------------ ÉCOUTE 🎤 : réglages du PC (ordres « snd ») + micro de la tablette
+const SND_IDS = ['sndSrc', 'sndGain', 'sndRel', 'sndAgc', 'sndSync', 'sndAdv', 'bSlo', 'bShi', 'bBlo', 'bBhi', 'bMlo', 'bMhi', 'bHlo', 'bHhi'];
+const BAND_IDS = SND_IDS.slice(6);
+function sndLabels() {
+  $('sndGainV').textContent = '×' + ($('sndGain').value / 100).toFixed(2);
+  const r = +$('sndRel').value;
+  $('sndRelV').textContent = r < 25 ? 'nerveux' : r < 60 ? 'moyen' : 'doux';
+  $('sndAdvV').textContent = $('sndAdv').value + ' ms';
+  document.querySelectorAll('.gridOnly').forEach((x) => { x.style.display = $('sndSync').value === 'grid' ? '' : 'none'; });
 }
+const sndSend = (id) => { touch('snd' + id); sndLabels(); op({ o: 'snd', k: id, v: $(id).value }, 'snd' + id); };
+for (const id of SND_IDS) $(id).addEventListener(BAND_IDS.includes(id) ? 'change' : 'input', () => sndSend(id));
+$('bPreset').addEventListener('input', (e) => {
+  const v = e.target.value.split(',').map(Number);
+  if (v.length === 8) BAND_IDS.forEach((id, i) => { $(id).value = v[i]; sndSend(id); });
+  e.target.value = '';
+});
+for (const b of ['tapBtn', 'bpmHalf', 'bpmDbl']) $(b).onclick = () => op({ o: 'sndBtn', b });
+function renderSnd() {
+  const S = F.snd;
+  if (S) for (const id of SND_IDS) if (S[id] !== undefined && !recently('snd' + id) && document.activeElement !== $(id)) $(id).value = S[id];
+  sndLabels();
+  if (!mic) micSt(!S ? '⚠ Le PC doit être mis à jour pour régler l\'écoute depuis la tablette.'
+    : S.sndSrc === 'phone' ? 'Le PC écoute le « micro du téléphone » : touche 🎤 pour que la tablette lui envoie le son.'
+      : 'Réglages du PC. Pour utiliser le micro de la tablette : Source → « Micro du téléphone ».');
+}
+sndLabels();
 
-// ------------------------------------------------------------------ MÉMOIRES
+// Micro de la tablette → PC en direct (WebRTC via PeerJS, comme la light) : rien ne passe par Firebase
+let mic = null, mpeer = null, mconn = null, wake = null, mretry = 0, lastBeats = -1;
+const micSt = (t) => { $('sndStatus').textContent = t; };
+const r3 = (v) => Math.round(v * 1000) / 1000;
+function peerClose() {
+  if (mconn) try { mconn.close(); } catch { /* */ }
+  if (mpeer) try { mpeer.destroy(); } catch { /* */ }
+  mconn = mpeer = null;
+}
+function peerRetry() {
+  if (!mic || mretry) return;
+  mretry = setTimeout(() => { mretry = 0; if (mic) { peerClose(); peerConnect(); } }, 4000);
+}
+function peerConnect() {
+  if (typeof Peer === 'undefined') { micSt('⚠ Liaison directe indisponible sur ce navigateur'); return; }
+  const p = new Peer();
+  mpeer = p;
+  p.on('open', () => {
+    const c = p.connect('agn-' + code.toLowerCase(), { reliable: false, serialization: 'json' });
+    mconn = c;
+    c.on('open', () => micSt('● Le PC reçoit le son de la tablette'));
+    c.on('close', () => { micSt('Liaison perdue — nouvel essai…'); peerRetry(); });
+    c.on('error', peerRetry);
+  });
+  p.on('error', (e) => {
+    micSt(e.type === 'peer-unavailable' ? 'PC introuvable : Source du son → « Micro du téléphone »' : '⚠ ' + e.type + ' — nouvel essai…');
+    peerRetry();
+  });
+}
+async function micStart() {
+  // Contexte audio créé TOUT DE SUITE, pendant l'appui (sinon l'iPad le laisse en pause)
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC();
+  ac.resume().catch(() => {});
+  let st;
+  try {
+    st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch (e) {
+    try { ac.close(); } catch { /* */ }
+    micSt('⚠ Micro refusé (' + (e.name || e.message) + '). iPad : Réglages → Safari → Micro → Autoriser, puis recharge la page.');
+    return;
+  }
+  // même envoi que la light : ≈ 60 paquets/s, maximum de chaque bande entre deux envois, âge du dernier coup
+  let acc = null, lastSend = 0, beatAt = 0;
+  window.SoundAnalyzer.workletUrl = '../audio-worklet.js';
+  mic = window.SoundAnalyzer(st, (f) => {
+    const now = performance.now();
+    if (f.beats !== lastBeats) { lastBeats = f.beats; beatAt = now; const l = $('beatLamp'); l.classList.add('on'); setTimeout(() => l.classList.remove('on'), 90); }
+    if (!acc) acc = { lvl: 0, sub: 0, bass: 0, mid: 0, high: 0, eq: new Array(f.eq.length).fill(0) };
+    for (const k of ['lvl', 'sub', 'bass', 'mid', 'high']) acc[k] = Math.max(acc[k], f[k] || 0);
+    f.eq.forEach((x, i) => { acc.eq[i] = Math.max(acc.eq[i], x); });
+    if (now - lastSend < 16) return;
+    lastSend = now;
+    $('vuS').style.width = Math.round(acc.sub * 100) + '%';
+    $('vuB').style.width = Math.round(acc.bass * 100) + '%';
+    $('vuM').style.width = Math.round(acc.mid * 100) + '%';
+    $('vuH').style.width = Math.round(acc.high * 100) + '%';
+    $('sndBpm').textContent = f.bpm ? Math.round(f.bpm) + ' BPM' : '';
+    if (mconn && mconn.open) try {
+      mconn.send({ v: [r3(acc.lvl), r3(acc.sub), r3(acc.bass), r3(acc.mid), r3(acc.high)], q: acc.eq.map((x) => Math.round(x * 100)),
+        b: f.beats, h: f.hiN, p: f.bpm, e: Math.round(f.e * 10) / 10, r: r3(f.raw || 0), l: Math.round((f.lat || 0) + now - beatAt) });
+    } catch { /* */ }
+    acc = null;
+  }, ac, ST && ST.bands ? { bands: ST.bands, agc: ST.agc } : null);
+  try { wake = await navigator.wakeLock.request('screen'); } catch { /* */ }
+  $('micBtn').classList.add('on'); $('micBtn').textContent = '■ Arrêter l\'écoute de la tablette';
+  micSt('Connexion au PC…');
+  peerConnect();
+}
+function micStop() {
+  if (mic) mic.stop();
+  mic = null;
+  clearTimeout(mretry); mretry = 0;
+  peerClose();
+  if (wake) try { wake.release(); } catch { /* */ }
+  wake = null;
+  $('micBtn').classList.remove('on'); $('micBtn').textContent = '🎤 Écouter la musique avec la tablette';
+  ['vuS', 'vuB', 'vuM', 'vuH'].forEach((id) => { $(id).style.width = '0'; });
+  $('sndBpm').textContent = '';
+  micSt('Écoute de la tablette arrêtée.');
+}
+$('micBtn').onclick = () => (mic ? micStop() : micStart());
+document.addEventListener('visibilitychange', async () => {
+  if (!document.hidden && mic && !wake) try { wake = await navigator.wakeLock.request('screen'); } catch { /* */ }
+});
+
+// ------------------------------------------------------------------ PROJECTEURS (patch du PC, lecture seule)
+function renderTable() {
+  const tb = document.querySelector('#fixTable tbody'), list = ST.fx || [];
+  const sig = JSON.stringify(list) + [...SEL].join() + NZ();
+  if (tb.dataset.sig === sig) return;
+  tb.dataset.sig = sig;
+  tb.innerHTML = list.map((f, i) => {
+    const [u, a] = String(f.p || '').split('.');
+    const own = `<span class="own">${f.c ? `<i style="background:${esc(f.c)}"></i>` : '<span>effet</span>'}${(f.d ?? 100) < 100 ? ` ${f.d}%` : ''}</span>`;
+    return `<tr class="${SEL.has(i) ? 'sel' : ''}"><td class="c-sel"><input type="checkbox" disabled${SEL.has(i) ? ' checked' : ''}></td><td class="c-num">${i + 1}</td>` +
+      `<td><input class="name" value="${esc(f.n)}" readonly></td><td>${esc(f.t)}</td><td class="c-n">${esc(u)}</td><td class="c-n">${esc(a)}</td>` +
+      `<td class="c-own">${own}</td><td class="c-zone" style="color:${zcol(f.z || 0)}">${esc(f.z ? zshort(f.z) : '—')}</td><td class="patch">${esc(u)}.${esc(String(a || '').padStart(3, '0'))}</td></tr>`;
+  }).join('');
+  $('emptyFix').style.display = list.length ? 'none' : 'block';
+  $('selAll').checked = list.length > 0 && SEL.size === list.length;
+}
+$('selAll').onchange = () => { SEL = $('selAll').checked ? new Set((ST.fx || []).map((_, i) => i)) : new Set(); inspQuiet = false; selChanged(); };
+
+// ------------------------------------------------------------------ MÉMOIRES (16 faders, même bandeau que le PC)
 const goFromSlider = (v) => Math.round((v / 100) ** 2 * 100) / 10;
 const goToSlider = (t) => Math.round(Math.sqrt(Math.min(10, t) / 10) * 100);
+const rateTxt = (v) => '×' + Math.pow(2, v / 33.3333).toFixed(2);
 const memEls = [];
 (function buildMems() {
   for (let k = 0; k < MEMN; k++) {
-    const d = el('div', 'mem');
-    d.innerHTML = `<div class="nm"><span></span><em></em><button class="small ren">✎</button></div>
-      <div class="sl"><input type="range" class="lvl need" min="0" max="100" value="0"><span class="lv">0</span></div>
-      <div class="row need"><button class="flash">FLASH</button><button class="go">GO ▶</button></div>
-      <div class="sl need"><label>Temps GO</label><input type="range" class="gt" min="0" max="100" value="20"><output>2.0 s</output></div>
-      <div class="sl rate" hidden><label>Vitesse</label><input type="range" class="rt" min="-100" max="100" value="0"><output>×1</output></div>
-      <div class="row"><button class="small rec">● REC</button><span style="flex:1"></span><button class="small clr need">✕ effacer</button></div>`;
+    const d = el('div', 'mem',
+      `<div class="mname"></div>` +
+      `<div class="mrate" title="Vitesse de défilement de l'effet (double-toucher = ×1)"><input type="range" min="-100" max="100" value="0"><span>×1</span></div>` +
+      `<button class="rec" title="Enregistrer la sortie actuelle">● REC</button>` +
+      `<input type="range" min="0" max="100" value="0">` +
+      `<div class="lvl">0</div>` +
+      `<button class="flash">FLASH</button>` +
+      `<div class="mgo" title="Temps de fondu du GO (double-toucher = 2 s)"><input type="range" min="0" max="100" value="20"><span>2.0 s</span></div>` +
+      `<button class="go" title="Monte cette mémoire à 100 % et descend les autres à 0, en fondu">GO ▶</button>` +
+      `<button class="clr" title="Effacer la mémoire">✕ effacer</button>`);
     const q = (s) => d.querySelector(s);
-    q('.lvl').oninput = () => { touch('lvl' + k); q('.lv').textContent = q('.lvl').value; op({ o: 'memLvl', k, v: +q('.lvl').value }, 'lvl' + k); };
+    const lvl = q(':scope > input[type=range]');
+    lvl.oninput = () => { touch('lvl' + k); q('.lvl').textContent = lvl.value; op({ o: 'memLvl', k, v: +lvl.value }, 'lvl' + k); };
+    lvl.ondblclick = () => { lvl.value = 0; lvl.oninput(); };
     const fl = q('.flash');
-    const down = (e) => { e.preventDefault(); fl.classList.add('on'); op({ o: 'memFlash', k, on: true }); };
-    const up = () => { if (!fl.classList.contains('on')) return; fl.classList.remove('on'); op({ o: 'memFlash', k, on: false }); };
+    const down = (e) => { e.preventDefault(); fl.classList.add('down'); op({ o: 'memFlash', k, on: true }); };
+    const up = () => { if (!fl.classList.contains('down')) return; fl.classList.remove('down'); op({ o: 'memFlash', k, on: false }); };
     fl.addEventListener('pointerdown', down); fl.addEventListener('pointerup', up); fl.addEventListener('pointerleave', up); fl.addEventListener('pointercancel', up);
     q('.go').onclick = () => op({ o: 'memGo', k });
-    q('.gt').oninput = () => { touch('gt' + k); const t = goFromSlider(+q('.gt').value); q('.gt + output').textContent = t ? t.toFixed(1) + ' s' : 'cut'; op({ o: 'memGoT', k, t }, 'gt' + k); };
-    q('.rt').oninput = () => { touch('rt' + k); q('.rt + output').textContent = '×' + Math.pow(2, +q('.rt').value / 33.3333).toFixed(2); op({ o: 'memRate', k, v: +q('.rt').value }, 'rt' + k); };
-    q('.ren').onclick = () => { const m = F && F.mm[k]; if (!m || !m.h) return; const v = prompt('Nom de la mémoire ' + (k + 1), m.n); if (v !== null) op({ o: 'memName', k, n: v }); };
+    const gt = q('.mgo input');
+    gt.oninput = () => { touch('gt' + k); const t = goFromSlider(+gt.value); q('.mgo span').textContent = t ? t.toFixed(1) + ' s' : 'cut'; op({ o: 'memGoT', k, t }, 'gt' + k); };
+    gt.ondblclick = () => { gt.value = goToSlider(2); gt.oninput(); };
+    const rt = q('.mrate input');
+    rt.oninput = () => { touch('rt' + k); q('.mrate span').textContent = rateTxt(+rt.value); op({ o: 'memRate', k, v: +rt.value }, 'rt' + k); };
+    rt.ondblclick = () => { rt.value = 0; rt.oninput(); };
+    q('.mname').ondblclick = () => { const m = F && F.mm[k]; if (!m || !m.h) return; const v = prompt('Nom de la mémoire ' + (k + 1), m.n); if (v !== null) op({ o: 'memName', k, n: v }); };
     q('.rec').onclick = () => recOpen(k);
     q('.clr').onclick = () => { const m = F && F.mm[k]; if (m && m.h && confirm(`Effacer la mémoire ${k + 1} « ${m.n} » ?`)) op({ o: 'memClr', k }); };
     $('mems').appendChild(d);
@@ -426,21 +845,24 @@ const memEls = [];
 $('memAll0').onclick = () => op({ o: 'memAll0' });
 function renderMem() {
   memEls.forEach((d, k) => {
-    const m = F.mm[k] || {}, q = (s) => d.querySelector(s);
+    const m = F.mm[k] || {}, q = (s) => d.querySelector(s), has = !!m.h;
     const lvl = (F.fl || []).includes(k) ? 100 : Math.round(((ST.lv || [])[k] || 0) * 100);
-    d.classList.toggle('empty', !m.h);
-    d.classList.toggle('live', !!m.h && lvl > 0);
-    q('.nm span').textContent = m.h ? m.n : `${k + 1} · vide`;
-    q('.nm em').textContent = m.h ? (k + 1) + ' · ' + ({ fx: 'effets', img: 'image', seq: 'FX Editor' }[m.t] || '') : '';
-    q('.ren').hidden = !m.h;
-    if (!recently('lvl' + k)) { q('.lvl').value = lvl; q('.lv').textContent = lvl; }
+    d.classList.toggle('empty', !has);
+    d.classList.toggle('live', has && lvl > 0);
+    q('.mname').classList.toggle('seq', has && m.t === 'seq');
+    q('.mname').classList.toggle('fxm', has && m.t === 'fx');
+    q('.mname').textContent = has ? m.n : `${k + 1} · vide`;
+    q('.mname').title = has ? m.n : '';
+    q(':scope > input[type=range]').disabled = !has;
+    q('.go').disabled = !has;
+    if (!recently('lvl' + k)) { q(':scope > input[type=range]').value = lvl; q('.lvl').textContent = lvl; }
     q('.go').classList.toggle('run', (F.run || []).includes(k));
-    if (!recently('gt' + k)) { q('.gt').value = goToSlider(m.go ?? 2); q('.gt + output').textContent = m.go ? (+m.go).toFixed(1) + ' s' : 'cut'; }
-    q('.rate').hidden = m.t !== 'seq';
-    if (m.t === 'seq' && !recently('rt' + k)) { q('.rt').value = m.r || 0; q('.rt + output').textContent = '×' + Math.pow(2, (m.r || 0) / 33.3333).toFixed(2); }
+    if (!recently('gt' + k)) { q('.mgo input').value = goToSlider(m.go ?? 2); q('.mgo span').textContent = m.go ? (+m.go).toFixed(1) + ' s' : 'cut'; }
+    q('.mrate').hidden = m.t !== 'seq';
+    if (m.t === 'seq' && !recently('rt' + k)) { q('.mrate input').value = m.r || 0; q('.mrate span').textContent = rateTxt(m.r || 0); }
   });
 }
-// Fenêtre REC
+// Fenêtre REC (même fenêtre que le PC)
 let recK = -1;
 function recOpen(k) {
   if (!F) return;
@@ -448,26 +870,35 @@ function recOpen(k) {
   if (m && m.h && !confirm(`Écraser la mémoire ${k + 1} « ${m.n} » ?`)) return;
   recK = k;
   $('recT').textContent = `Enregistrer dans la mémoire ${k + 1}`;
-  const box = $('recZ'); box.innerHTML = '';
+  const box = $('recZones'); box.innerHTML = '';
   const cnt = new Array(NZ() + 1).fill(0);
   (ST.fx || []).forEach((f) => { if ((f.z || 0) < cnt.length) cnt[f.z || 0]++; });
-  const list = fixMode() ? [...Array.from({ length: NZ() }, (_, i) => i + 1), 0] : [0];
+  const fm = fixMode(), list = fm ? [...Array.from({ length: NZ() }, (_, i) => i + 1), 0] : [0];
   for (const z of list) {
-    const l = el('label', 'zl', `<input type="checkbox" data-z="${z}"${!fixMode() || cnt[z] ? ' checked' : ''}><i style="background:${zcol(z)}"></i><b>${esc(zname(z))}</b><span class="hint">${esc(fxName(zcfg(z).mode))}${fixMode() ? ' · ' + cnt[z] + ' projo' + (cnt[z] > 1 ? 's' : '') : ''}</span>`);
+    const Z = zcfg(z), n = cnt[z];
+    const l = el('label', n || !fm ? '' : 'off', '<input type="checkbox"><i></i><b></b><em></em><small></small>');
+    const cb = l.querySelector('input');
+    cb.dataset.z = z; cb.checked = !fm || n > 0;
+    l.querySelector('i').style.background = z ? zcol(z) : '#888';
+    l.querySelector('b').textContent = !fm ? 'Tous' : z ? zoneLabel(z) : 'Tous (hors zones)';
+    l.querySelector('em').textContent = fxName(Z.mode);
+    l.querySelector('small').textContent = fm ? n + ' projo' + (n > 1 ? 's' : '') : '';
     box.appendChild(l);
   }
   $('recFx').checked = true; recUI();
-  $('recDlg').hidden = false;
+  $('recDlg').classList.remove('hidden');
 }
-function recUI() { const img = $('recImg').checked; $('recZW').classList.toggle('off', img); $('recOk').disabled = !img && !$('recZ').querySelector('input:checked'); }
-$('recFx').onchange = recUI; $('recImg').onchange = recUI; $('recZ').onchange = recUI;
-$('recAll').onclick = () => { $('recZ').querySelectorAll('input').forEach((c) => { c.checked = true; }); recUI(); };
-$('recNone').onclick = () => { $('recZ').querySelectorAll('input').forEach((c) => { c.checked = false; }); recUI(); };
-$('recNo').onclick = () => { $('recDlg').hidden = true; };
+function recUI() { const img = $('recImg').checked; $('recZWrap').classList.toggle('dis', img); $('recOk').disabled = !img && !$('recZones').querySelector('input:checked'); }
+$('recFx').onchange = recUI; $('recImg').onchange = recUI; $('recZones').onchange = recUI;
+$('recAll').onclick = () => { $('recZones').querySelectorAll('input').forEach((c) => { c.checked = true; }); recUI(); };
+$('recNone').onclick = () => { $('recZones').querySelectorAll('input').forEach((c) => { c.checked = false; }); recUI(); };
+const recClose = () => { $('recDlg').classList.add('hidden'); recK = -1; };
+$('recCancel').onclick = recClose;
+$('recDlg').addEventListener('click', (e) => { if (e.target === $('recDlg')) recClose(); });
 $('recOk').onclick = () => {
-  const img = $('recImg').checked, zones = [...$('recZ').querySelectorAll('input:checked')].map((c) => +c.dataset.z);
+  const img = $('recImg').checked, zones = [...$('recZones').querySelectorAll('input:checked')].map((c) => +c.dataset.z);
   op({ o: 'memRec', k: recK, img, zones });
-  $('recDlg').hidden = true;
+  recClose();
 };
 
 // ------------------------------------------------------------------ FX EDITOR
@@ -488,7 +919,7 @@ $('seqDel').onclick = () => {
   op({ o: 'seqDel', id: sq.id }); seqId = null;
 };
 $('seqLoop').onchange = () => { if (seqId) op({ o: 'seqLoop', id: seqId, on: $('seqLoop').checked }); };
-$('seqRate').oninput = () => { touch('seqRate'); $('seqRateV').textContent = '×' + Math.pow(2, +$('seqRate').value / 33.3333).toFixed(2); if (seqId) op({ o: 'seqRate', id: seqId, v: +$('seqRate').value }, 'seqRate'); };
+$('seqRate').oninput = () => { touch('seqRate'); $('seqRateV').textContent = rateTxt(+$('seqRate').value); if (seqId) op({ o: 'seqRate', id: seqId, v: +$('seqRate').value }, 'seqRate'); };
 $('seqRate').ondblclick = () => { $('seqRate').value = 0; $('seqRate').oninput(); };
 $('seqLive').onchange = () => { live = $('seqLive').checked; if (!live) playing = false; sendLive(); renderSeq(); };
 $('seqPlay').onclick = () => { playing = !playing; if (playing) { live = true; $('seqLive').checked = true; } sendLive(); renderSeq(); };
@@ -498,16 +929,23 @@ $('seqStore').onclick = () => {
   if (m && m.h && !(m.t === 'seq' && m.n === sq.name) && !confirm(`Le fader ${k + 1} contient « ${m.n} ». Le remplacer ?`)) return;
   op({ o: 'seqStore', id: sq.id, k }); toast(`✔ Sur le fader ${k + 1}`);
 };
-swatches($('qAllSw'), (c) => { $('qAll').value = c; op({ o: 'qAll', id: seqId, q: qSel, c }); }, true);
-swatches($('qOneSw'), (c) => { $('qOne').value = c; if (SEL.size) op({ o: 'qFx', id: seqId, q: qSel, i: [...SEL], c }); }, true);
+const SW_SEQ = [...PRESETS, '#000000'];
+swatchesInto($('qAllSw'), SW_SEQ, (c) => { $('qAll').value = c; touch('qAll'); op({ o: 'qAll', id: seqId, q: qSel, c }); });
+swatchesInto($('qOneSw'), SW_SEQ, (c) => { $('qOne').value = c; if (SEL.size) op({ o: 'qFx', id: seqId, q: qSel, i: [...SEL], c }); });
 $('qAll').oninput = () => { touch('qAll'); op({ o: 'qAll', id: seqId, q: qSel, c: $('qAll').value }, 'qAll'); };
 $('qOne').oninput = () => { if (SEL.size) op({ o: 'qFx', id: seqId, q: qSel, i: [...SEL], c: $('qOne').value }, 'qOne'); };
 $('qOneClr').onclick = () => { if (SEL.size) op({ o: 'qFx', id: seqId, q: qSel, i: [...SEL], c: null }); };
-$('qCap').onclick = () => op({ o: 'qCap', id: seqId, q: qSel });
+$('qCapture').onclick = () => op({ o: 'qCap', id: seqId, q: qSel });
 $('qFade').onchange = () => op({ o: 'qFade', id: seqId, q: qSel, v: +$('qFade').value });
 $('qHold').onchange = () => op({ o: 'qHold', id: seqId, q: qSel, v: +$('qHold').value });
 $('qDup').onclick = () => { op({ o: 'qDup', id: seqId, q: qSel }); qSel++; };
 $('qDel').onclick = () => { const sq = curSeq(); if (sq && sq.steps.length > 1 && confirm('Supprimer la Q' + (qSel + 1) + ' ?')) { op({ o: 'qDel', id: seqId, q: qSel }); qSel = Math.max(0, qSel - 1); } };
+$('qrow').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const sq = curSeq(); if (!sq) return;
+  if (b.id === 'qAdd') { op({ o: 'qAdd', id: sq.id }); qSel = sq.steps.length; return; }
+  qSel = +b.dataset.k; playing = false; if (live) sendLive(); renderSeq();
+});
 function renderSeq() {
   const list = seqs();
   if (seqId && !list.some((s) => s.id === seqId) && !list.length) seqId = null;
@@ -515,7 +953,8 @@ function renderSeq() {
   const sq = curSeq();
   $('seqSel').innerHTML = list.map((q) => `<option value="${esc(q.id)}">${esc(q.name)}</option>`).join('') || '<option value="">— aucun effet —</option>';
   $('seqSel').value = sq ? sq.id : '';
-  $('seqEmpty').hidden = !!sq; $('seqBody').hidden = !sq;
+  $('seqEmpty').style.display = sq ? 'none' : 'block';
+  $('seqBody').style.display = sq ? '' : 'none';
   for (const id of ['seqName', 'seqDel', 'seqLoop', 'seqPlay', 'seqStore', 'seqSlot', 'seqRate', 'seqLive']) $(id).disabled = !sq;
   $('seqSlot').innerHTML = (F.mm || []).map((m, k) => `<option value="${k}">${k + 1} · ${esc(m.h ? (m.t === 'seq' ? '▶ ' : '') + m.n : 'vide')}</option>`).join('');
   if (!recently('seqLive')) { live = !!(F.ed && F.ed.live && F.ed.id === seqId); playing = live && !!(F.ed && F.ed.play); }
@@ -523,19 +962,16 @@ function renderSeq() {
   if (!sq) return;
   if (document.activeElement !== $('seqName')) $('seqName').value = sq.name;
   $('seqLoop').checked = !!sq.loop;
-  if (!recently('seqRate')) { const v = Math.round(33.3333 * Math.log2(sq.rate || 1)); $('seqRate').value = v; $('seqRateV').textContent = '×' + (sq.rate || 1).toFixed(2); }
+  if (!recently('seqRate')) { $('seqRate').value = Math.round(33.3333 * Math.log2(sq.rate || 1)); $('seqRateV').textContent = '×' + (sq.rate || 1).toFixed(2); }
   $('seqPlay').textContent = playing ? '■ Stop' : '▶ Lire';
   qSel = Math.min(qSel, sq.steps.length - 1);
-  const fx = (ST.fx || []), nFx = fixMode() ? Math.min(24, fx.length) : 0;
-  const row = $('qrow'); row.innerHTML = '';
-  sq.steps.forEach((q, k) => {
+  const fx = ST.fx || [], nFx = fixMode() ? Math.min(24, fx.length) : 0;
+  $('qrow').innerHTML = sq.steps.map((q, k) => {
     const cols = nFx ? Array.from({ length: nFx }, (_, i) => (q.fx && q.fx[i]) || q.all || '#000000') : [q.all || '#000000'];
-    const b = el('button', 'qc' + (k === qSel ? ' on' : ''), `<b>Q${k + 1}</b><div class="st">${cols.map((c) => `<i style="background:${esc(c)}"></i>`).join('')}</div><small>fondu ${(+q.fade).toFixed(1)} s · ${(+q.hold).toFixed(1)} s</small>`);
-    b.onclick = () => { qSel = k; playing = false; if (live) sendLive(); renderSeq(); };
-    row.appendChild(b);
-  });
-  const addQ = el('button', '', '＋'); addQ.title = 'Ajouter une Q'; addQ.onclick = () => { op({ o: 'qAdd', id: sq.id }); qSel = sq.steps.length; };
-  row.appendChild(addQ);
+    return `<button class="qchip${k === qSel ? ' on' : ''}" data-k="${k}"><b>Q${k + 1}</b>` +
+      `<div class="strip">${cols.map((c) => `<i style="background:${esc(c)}"></i>`).join('')}</div>` +
+      `<small>fondu ${(+q.fade).toFixed(1)} s · ${(+q.hold).toFixed(1)} s</small></button>`;
+  }).join('') + '<button class="qadd" id="qAdd" title="Ajouter une Q">＋</button>';
   const q = sq.steps[qSel];
   document.querySelectorAll('.qn').forEach((e) => { e.textContent = 'Q' + (qSel + 1); });
   if (!recently('qAll') && document.activeElement !== $('qAll')) $('qAll').value = q.all || '#000000';
@@ -545,51 +981,49 @@ function renderSeq() {
   const sel = [...SEL];
   $('qSelN').textContent = fixMode() ? `(${sel.length})` : '(sortie Pixels : couleur de toute la Q seulement)';
   $('qOne').disabled = $('qOneClr').disabled = !fixMode() || !sel.length;
-  $('qCap').disabled = !fixMode() || !fx.length;
+  $('qCapture').disabled = !fixMode() || !fx.length;
   if (sel.length && q.fx && q.fx[sel[0]]) $('qOne').value = q.fx[sel[0]];
-  selBar($('selbarSeq'));
-  renderPlan($('planSeq'), (i) => (q.fx && q.fx[i]) || q.all || null);
 }
 
-// ------------------------------------------------------------------ FADERS DMX
+// ------------------------------------------------------------------ FADERS DMX (16 par page, comme le PC)
 const fadEls = [];
+const fadU = () => Math.max(1, Math.min(64, +$('fadUni').value || 1));
+const fadP0 = () => (Math.max(1, Math.min(32, +$('page').value || 1)) - 1) * 16;
 (function buildFaders() {
   for (let i = 0; i < 16; i++) {
-    const d = el('div', 'fd', '<span class="n"></span><span class="l"></span><input type="range" min="0" max="255" value="0"><span class="v">0</span>');
+    const d = el('div', 'fader', '<span class="num"></span><span class="lbl"></span><input type="range" min="0" max="255" value="0"><span class="val">0</span>');
     const r = d.querySelector('input');
     r.oninput = () => {
-      touch('dmx' + i); d.querySelector('.v').textContent = r.value; d.classList.add('own');
+      touch('dmx' + i); d.querySelector('.val').textContent = r.value; d.classList.add('own');
       op({ o: 'dmx', u: fadU(), ch: fadP0() + i + 1, v: +r.value }, 'dmx' + fadU() + '.' + (fadP0() + i));
     };
-    d.querySelector('.n').ondblclick = () => op({ o: 'dmxRel', u: fadU(), a: fadP0() + i + 1, b: fadP0() + i + 1 });
-    $('fads').appendChild(d); fadEls.push(d);
+    d.querySelector('.num').ondblclick = () => op({ o: 'dmxRel', u: fadU(), a: fadP0() + i + 1, b: fadP0() + i + 1 });
+    $('faders').appendChild(d); fadEls.push(d);
   }
 })();
-const fadU = () => Math.max(1, Math.min(64, +$('fadU').value || 1));
-const fadP0 = () => (Math.max(1, Math.min(32, +$('fadP').value || 1)) - 1) * 16;
-const fadView = () => { op({ o: 'dmxView', u: fadU(), p: fadP0() / 16 + 1 }, 'dmxView'); renderFad(); };
-$('fadU').onchange = fadView; $('fadP').onchange = fadView;
-$('fadPrev').onclick = () => { $('fadP').value = Math.max(1, (+$('fadP').value || 1) - 1); fadView(); };
-$('fadNext').onclick = () => { $('fadP').value = Math.min(32, (+$('fadP').value || 1) + 1); fadView(); };
+const fadView = () => { op({ o: 'dmxView', u: fadU(), p: fadP0() / 16 + 1 }, 'dmxView'); if (F) renderFad(); };
+$('fadUni').addEventListener('input', fadView); $('page').addEventListener('input', fadView);
 $('p0').onclick = () => op({ o: 'dmxFill', u: fadU(), a: fadP0() + 1, b: fadP0() + 16, v: 0 });
 $('p255').onclick = () => op({ o: 'dmxFill', u: fadU(), a: fadP0() + 1, b: fadP0() + 16, v: 255 });
 $('u0').onclick = () => op({ o: 'dmxFill', u: fadU(), a: 1, b: 512, v: 0 });
-$('u255').onclick = () => { if (confirm('Mettre les 512 canaux de l\'univers ' + fadU() + ' à 255 ?')) op({ o: 'dmxFill', u: fadU(), a: 1, b: 512, v: 255 }); };
-$('relP').onclick = () => op({ o: 'dmxRel', u: fadU(), a: fadP0() + 1, b: fadP0() + 16 });
-$('relA').onclick = () => op({ o: 'dmxRelAll' });
+$('u255').onclick = () => op({ o: 'dmxFill', u: fadU(), a: 1, b: 512, v: 255 });
+$('relPage').onclick = () => op({ o: 'dmxRel', u: fadU(), a: fadP0() + 1, b: fadP0() + 16 });
+$('relAll').onclick = () => op({ o: 'dmxRelAll' });
 function renderFad() {
   const D = F && F.dmx;
-  if (D) $('fadU').max = D.nu || 1;
+  if (D) $('fadUni').max = D.nu || 1;
   const same = D && D.u === fadU() && D.p === fadP0() / 16 + 1;
   fadEls.forEach((d, i) => {
-    d.querySelector('.n').textContent = fadP0() + i + 1;
+    d.querySelector('.num').textContent = fadP0() + i + 1;
     if (!same) return;
-    d.querySelector('.l').textContent = D.l[i] || ''; d.querySelector('.l').title = D.l[i] || '';
-    if (!recently('dmx' + i)) { d.querySelector('input').value = D.v[i]; d.querySelector('.v').textContent = D.v[i]; d.classList.toggle('own', !!D.own[i]); }
+    d.querySelector('.lbl').textContent = D.l[i] || ''; d.querySelector('.lbl').title = D.l[i] || '';
+    if (!recently('dmx' + i)) { d.querySelector('input').value = D.v[i]; d.querySelector('.val').textContent = D.v[i]; d.classList.toggle('own', !!D.own[i]); }
   });
-  $('fadInfo').textContent = !D ? '' : !same ? 'Chargement de la page…'
-    : D.held ? `${D.held} canal${D.held > 1 ? 'aux' : ''} tenu${D.held > 1 ? 's' : ''} par les faders (orange) : ils passent devant l'effet. Double-clic sur un numéro = libérer ce canal.`
+  const info = $('manInfo');
+  info.textContent = !D ? '' : !same ? 'Chargement de la page…'
+    : D.held ? `${D.held} canal${D.held > 1 ? 'aux' : ''} tenu${D.held > 1 ? 's' : ''} par les faders (orange) — ils passent devant l'effet. Double-toucher un numéro = libérer ce canal.`
       : 'Bouge un fader : son canal passe devant l\'effet en cours (comme sur une console).';
+  info.style.color = D && D.held ? 'var(--accent)' : '';
 }
 
 // ------------------------------------------------------------------ démarrage
