@@ -115,7 +115,29 @@ const recently = (k) => Date.now() - (touched[k] || 0) < 3000;
 
 // ------------------------------------------------------------------ état reçu du PC
 let ST = null, F = null, stAt = 0;
-let zEdit = -1;                   // zone réglée ici : -1 « Tous » (toutes les zones), 0 hors zones (sortie Pixels), 1…N
+let zEdit = 'all';                // v2.11 : repère de la cible (sélection) pour « ne pas écraser ce qu'on vient de toucher »
+// v2.11 (comme le PC) : les réglages d'effet partent sur la SÉLECTION (rien = tous) ; le PC en fait un effet continu.
+const useSel = () => !!(ST && fixMode() && (ST.fx || []).length);
+const T = () => (useSel() ? { z: -1, i: [...SEL], sel: 1 } : { z: 0 });
+const tIds = () => { const s = [...SEL].filter((i) => ST.fx[i]).sort((a, b) => a - b); return s.length ? s : (ST.fx || []).map((_, i) => i); };
+/** Réglages qui pilotent un projo : son groupe de sélection, sinon sa zone. */
+const ownerCfg = (f) => (f && f.g != null && F && F.grps && F.grps[f.g]) || zcfg(f ? f.z || 0 : 0);
+/** Réglages affichés pour la sélection : zone entière seule → la zone ; groupe exact → le groupe ; sinon le 1er projo. */
+function tgtCfg() {
+  if (!useSel()) return zcfg(0);
+  const ids = tIds(), set = new Set(ids), list = ST.fx;
+  const zs = new Set(ids.map((i) => list[i].z || 0)), z = zs.size === 1 ? [...zs][0] : -2;
+  if (z >= 0 && list.every((f, i) => ((f.z || 0) === z) === set.has(i)) && ids.every((i) => list[i].g == null)) return zcfg(z);
+  return ownerCfg(list[ids[0]]);
+}
+function tLabel() {
+  if (!useSel()) return 'Tous';
+  const sel = [...SEL].filter((i) => ST.fx[i]);
+  if (!sel.length || sel.length === ST.fx.length) return 'Tous';
+  const set = new Set(sel), zs = [...new Set(sel.map((i) => ST.fx[i].z || 0))].sort((a, b) => a - b);
+  if (zs.length <= 3 && zs.every((z) => ST.fx.every((f, i) => (f.z || 0) !== z || set.has(i)))) return zs.map((z) => (z ? zoneLabel(z) : 'hors zones')).join(' + ');
+  return sel.length + ' projo' + (sel.length > 1 ? 's' : '');
+}
 let SEL = new Set();              // projos sélectionnés sur la tablette
 let inspQuiet = false;            // sélection faite par une carte de zone : pas de panneau individuel (comme le PC)
 let curTab = 'fxlib';
@@ -179,9 +201,7 @@ function renderAll() {
   document.body.classList.toggle('out-fixtures', fixMode());
   document.body.classList.toggle('out-pixels', !fixMode());
   for (const i of [...SEL]) if (!ST.fx || !ST.fx[i]) SEL.delete(i);
-  if (zEdit > NZ()) zEdit = fixMode() ? -1 : 0;
-  if (fixMode() && zEdit === 0) zEdit = -1;          // comme le PC v2.9 : plus de carte « Tous (hors zones) »
-  if (!fixMode()) zEdit = 0;
+  zEdit = useSel() ? 's' + tIds().join(',') : 'all';
   $('fixCount').textContent = (ST.fx || []).length;
   if (!F) return;
   $('memCount').textContent = (F.mm || []).filter((m) => m.h).length;
@@ -232,7 +252,7 @@ function dotColor(f, i) {
     if (q) return hexRgb((q.fx && q.fx[i]) || q.all || '#000000');
   }
   let c = hexRgb(f.c);
-  if (!c) { const Z = zcfg(f.z || 0), m = FXS()[Z.mode]; c = m && m.c ? hexRgb(Z.color) : [70, 70, 76]; }
+  if (!c) { const Z = ownerCfg(f), m = FXS()[Z.mode]; c = m && m.c ? hexRgb(Z.color) : [70, 70, 76]; }
   const d = (f.d ?? 100) / 100;
   return c.map((v) => Math.round(v * d));
 }
@@ -397,7 +417,7 @@ let band = null;
 cv.addEventListener('pointerdown', (e) => {
   if (!ST || !fixMode()) return;
   const p = cvPos(e);
-  band = { id: e.pointerId, x0: p.x, y0: p.y, x1: p.x, y1: p.y, on: false };
+  band = { id: e.pointerId, x0: p.x, y0: p.y, x1: p.x, y1: p.y, on: false, base: [...SEL] };
 });
 cv.addEventListener('pointermove', (e) => {
   if (!band || e.pointerId !== band.id) return;
@@ -406,7 +426,7 @@ cv.addEventListener('pointermove', (e) => {
   if (!band.on && Math.hypot(band.x1 - band.x0, band.y1 - band.y0) > 6) { band.on = true; try { cv.setPointerCapture(e.pointerId); } catch { /* */ } }
   if (!band.on) return;
   const xa = Math.min(band.x0, band.x1), xb = Math.max(band.x0, band.x1), ya = Math.min(band.y0, band.y1), yb = Math.max(band.y0, band.y1);
-  SEL = new Set(hits.filter((h) => !h.box && h.x + h.r * 0.6 >= xa && h.x - h.r * 0.6 <= xb && h.y + h.r * 0.6 >= ya && h.y - h.r * 0.6 <= yb).map((h) => h.i));
+  SEL = new Set([...band.base, ...hits.filter((h) => !h.box && h.x + h.r * 0.6 >= xa && h.x - h.r * 0.6 <= xb && h.y + h.r * 0.6 >= ya && h.y - h.r * 0.6 <= yb).map((h) => h.i)]);
   const box = $('selBox');
   box.hidden = false;
   box.style.left = (cv.offsetLeft + xa) + 'px'; box.style.top = (cv.offsetTop + ya) + 'px';
@@ -418,7 +438,7 @@ const bandEnd = (e) => {
   if (b.on) { $('selBox').hidden = true; inspQuiet = false; selChanged(); return; }
   const h = hits.find((p) => (b.x0 - p.x) ** 2 + (b.y0 - p.y) ** 2 <= p.r ** 2 || (p.box && b.x0 >= p.box.x0 && b.x0 <= p.box.x1 && b.y0 >= p.box.y0 && b.y0 < p.box.y1));
   if (!h) SEL.clear();
-  else { if (inspQuiet) SEL.clear(); if (SEL.has(h.i)) SEL.delete(h.i); else SEL.add(h.i); }
+  else { if (SEL.has(h.i)) SEL.delete(h.i); else SEL.add(h.i); }
   inspQuiet = false;
   selChanged();
 };
@@ -463,8 +483,14 @@ function renderInsp() {
 
 // ------------------------------------------------------------------ EFFETS : zones (« 1 Qui ? »)
 function pickZone(z) {
-  zEdit = z;
-  if (fixMode()) { inspQuiet = true; SEL = new Set((ST.fx || []).map((f, i) => (z === -1 || (f.z || 0) === z ? i : -1)).filter((i) => i >= 0)); }
+  if (!fixMode()) return;
+  // v2.11 (comme le PC) : carte de zone = cocher / décocher tous ses projos ; « Tous » = tout ou rien
+  const list = ST.fx || [];
+  const ids = list.map((f, i) => (z === -1 || (f.z || 0) === z ? i : -1)).filter((i) => i >= 0);
+  if (z === -1) SEL = SEL.size === list.length ? new Set() : new Set(ids);
+  else if (ids.length && ids.every((i) => SEL.has(i))) ids.forEach((i) => SEL.delete(i));
+  else ids.forEach((i) => SEL.add(i));
+  inspQuiet = true;
   renderAll();
 }
 function renameZone(z) { const v = prompt('Nom de la zone ' + z + ' (vide = « Zone ' + z + ' »)', znm(z)); if (v !== null) op({ o: 'zRen', z, n: v }); }
@@ -488,7 +514,7 @@ function buildZoneCards() {
         if (a.dataset.a === 'ren') renameZone(z);
         else {
           const n = (ST.fx || []).filter((f) => (f.z || 0) === z).length;
-          if (confirm(`Supprimer « ${zname(z)} » ?` + (n ? ` Ses ${n} projos repassent dans « Tous ».` : ''))) { op({ o: 'zDel', z }); if (zEdit >= z) zEdit = zEdit === z ? -1 : zEdit - 1; }
+          if (confirm(`Supprimer « ${zname(z)} » ?` + (n ? ` Ses ${n} projos repassent dans « Tous ».` : ''))) { op({ o: 'zDel', z }); SEL.clear(); }
         }
         return;
       }
@@ -498,46 +524,42 @@ function buildZoneCards() {
     box.appendChild(b);
   }
 }
-function allSame() { const used = new Set(); (ST.fx || []).forEach((f) => used.add(zcfg(f.z || 0).mode)); return used.size <= 1; }
+function allSame() { return new Set((ST.fx || []).map((f) => ownerCfg(f).mode)).size <= 1; }
 function zoneUI() {
   buildZoneCards();
   const fm = fixMode();
+  const list = ST.fx || [];
   const cnt = new Array(NZ() + 1).fill(0);
-  (ST.fx || []).forEach((f) => { if ((f.z || 0) < cnt.length) cnt[f.z || 0]++; });
+  list.forEach((f) => { if ((f.z || 0) < cnt.length) cnt[f.z || 0]++; });
+  const nSel = [...SEL].filter((i) => list[i]).length;
+  const effOf = (ids) => { const ms = [...new Set(ids.map((i) => ownerCfg(list[i]).mode))]; return ms.length === 1 ? fxName(ms[0]) : 'effets différents'; };
   $('zones').querySelectorAll('.zcard').forEach((b) => {
     const z = +b.dataset.z;
+    const ids = list.map((f, i) => (z === -1 || (f.z || 0) === z ? i : -1)).filter((i) => i >= 0);
     b.hidden = fm ? z === 0 : z !== 0;
-    b.classList.toggle('on', z === zEdit);
+    b.classList.toggle('on', !fm ? z === 0 : z === -1 ? !nSel || nSel === list.length : ids.length > 0 && ids.every((i) => SEL.has(i)));
     b.classList.toggle('empty', z > 0 && !cnt[z]);
-    const n = (ST.fx || []).length;
     if (z === -1) {
       b.querySelector('b').textContent = 'Tous';
-      b.querySelector('.cnt').textContent = n + ' projo' + (n > 1 ? 's' : '');
-      b.querySelector('small').textContent = allSame() ? fxName(zcfg((ST.fx[0] || {}).z || 0).mode) : 'effets différents';
+      b.querySelector('.cnt').textContent = list.length + ' projo' + (list.length > 1 ? 's' : '');
+      b.querySelector('small').textContent = ids.length ? effOf(ids) : '';
       return;
     }
     b.querySelector('b').textContent = zname(z);
     b.querySelector('.cnt').textContent = fm ? cnt[z] + ' projo' + (cnt[z] > 1 ? 's' : '') : '';
-    b.querySelector('small').textContent = z && !cnt[z] ? 'vide' : fxName(zcfg(z).mode);
+    b.querySelector('small').textContent = z && !cnt[z] ? 'vide' : fm ? effOf(ids) : fxName(zcfg(0).mode);
   });
-  const nSel = [...SEL].filter((i) => ST.fx[i] && (ST.fx[i].z || 0) !== zEdit).length;
-  const btn = $('zAssign');
-  btn.hidden = !fm || zEdit === -1;
-  btn.disabled = !nSel;
-  btn.textContent = !nSel ? 'Sélectionne des projos dans la preview' :
-    zEdit ? `↓ Mettre les ${nSel} projo${nSel > 1 ? 's' : ''} sélectionné${nSel > 1 ? 's' : ''} dans la ${zname(zEdit)}` :
-      `↓ Remettre ${nSel} projo${nSel > 1 ? 's' : ''} dans « Tous »`;
-  $('zHelp').textContent = fm ? 'Toucher une zone = la régler + voir ses projos. Toucher les ronds de la preview pour choisir des projos.'
+  $('zAssign').hidden = true;
+  $('zHelp').textContent = fm ? 'Toucher une zone = la cocher / décocher · toucher un rond = l’ajouter / l’enlever · toucher le noir = rien. L’effet part sur la sélection (rien = tout), en un seul effet continu.'
     : 'Passe en sortie « Projecteurs » (sur le PC) pour découper en zones.';
   const zmax = F.zmax || 16, add = $('zAdd');
   add.hidden = !fm;
   add.disabled = NZ() >= zmax;
   add.textContent = NZ() >= zmax ? `${zmax} zones au maximum` : SEL.size ? `＋ Nouvelle zone avec les ${SEL.size} projo${SEL.size > 1 ? 's' : ''} sélectionné${SEL.size > 1 ? 's' : ''}` : '＋ Ajouter une zone';
-  $('fxTarget').textContent = zname(zEdit);
-  $('fxTarget').style.color = zEdit ? zcol(zEdit) : '';
+  $('fxTarget').textContent = tLabel();
+  $('fxTarget').style.color = '';
 }
-$('zAdd').onclick = () => { op({ o: 'zAdd', sel: [...SEL] }); zEdit = NZ() + 1; SEL.clear(); };
-$('zAssign').onclick = () => { op({ o: 'zSet', z: zEdit, sel: [...SEL] }); SEL.clear(); };
+$('zAdd').onclick = () => { op({ o: 'zAdd', sel: [...SEL] }); SEL.clear(); };
 
 // ------------------------------------------------------------------ EFFETS : réglages (« 2 Effet de … »)
 function swatchesInto(box, list, onPick) {
@@ -549,19 +571,20 @@ function swatchesInto(box, list, onPick) {
   }
 }
 swatchesInto($('fxSw'), PRESETS, (c) => { $('color').value = c; sendColor(); });
-function sendColor() { touch('color' + zEdit); op({ o: 'color', z: zEdit, c: $('color').value }, 'color' + zEdit); }
+function sendColor() { touch('color' + zEdit); op({ o: 'color', ...T(), c: $('color').value }, 'color' + zEdit); }
 $('color').oninput = sendColor;
-$('speed').oninput = () => { touch('speed' + zEdit); $('speedVal').textContent = '×' + ($('speed').value / 20).toFixed(2); op({ o: 'speed', z: zEdit, v: +$('speed').value }, 'speed' + zEdit); };
+$('speed').oninput = () => { touch('speed' + zEdit); $('speedVal').textContent = '×' + ($('speed').value / 20).toFixed(2); op({ o: 'speed', ...T(), v: +$('speed').value }, 'speed' + zEdit); };
 $('fade').oninput = () => { touch('fade'); $('fadeVal').textContent = fadeTxt($('fade').value); op({ o: 'fade', v: +$('fade').value }, 'fade'); };
 const fadeTxt = (v) => (+v ? (v / 10).toFixed(1) + ' s' : 'aucun');
-$('width').onchange = () => { touch('width' + zEdit); op({ o: 'width', z: zEdit, v: +$('width').value || 1 }); };
-document.querySelectorAll('.bandsel button').forEach((b) => b.onclick = (e) => { e.preventDefault(); touch('band' + zEdit); op({ o: 'band', z: zEdit, b: b.dataset.b }); markBand(b.dataset.b); });
+$('width').onchange = () => { touch('width' + zEdit); op({ o: 'width', ...T(), v: +$('width').value || 1 }); };
+document.querySelectorAll('.bandsel button').forEach((b) => b.onclick = (e) => { e.preventDefault(); touch('band' + zEdit); op({ o: 'band', ...T(), b: b.dataset.b }); markBand(b.dataset.b); });
 const markBand = (v) => document.querySelectorAll('.bandsel button').forEach((x) => x.classList.toggle('on', x.dataset.b === v));
 
 function renderFx() {
   zoneUI();
-  const Z = zcfg(zEdit), m = FXS()[Z.mode] || {};
-  $('fxName').textContent = zEdit === -1 && !allSame() ? 'effets différents' : fxName(Z.mode);
+  const Z = tgtCfg(), m = FXS()[Z.mode] || {};
+  const diff = useSel() && new Set(tIds().map((i) => ownerCfg(ST.fx[i]).mode)).size > 1;
+  $('fxName').textContent = diff ? 'effets différents' : fxName(Z.mode);
   if (!recently('color' + zEdit) && document.activeElement !== $('color')) $('color').value = Z.color || '#ff0000';
   if (!recently('speed' + zEdit)) { $('speed').value = Math.round((+Z.speed || 1) * 20); $('speedVal').textContent = '×' + (+Z.speed || 1).toFixed(2); }
   if (!recently('fade')) { $('fade').value = Math.round((ST.fade ?? 1) * 10); $('fadeVal').textContent = fadeTxt($('fade').value); }
@@ -578,7 +601,7 @@ function renderFx() {
     if (box.dataset.sig !== sig) {
       box.dataset.sig = sig;
       box.innerHTML = m.o.map(([v, l]) => `<button data-o="${esc(v)}">${esc(l)}</button>`).join('');
-      box.querySelectorAll('button').forEach((b) => b.onclick = (e) => { e.preventDefault(); touch('opt' + zEdit); op({ o: 'opt', z: zEdit, v: b.dataset.o }); box.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); });
+      box.querySelectorAll('button').forEach((b) => b.onclick = (e) => { e.preventDefault(); touch('opt' + zEdit); op({ o: 'opt', ...T(), v: b.dataset.o }); box.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); });
     }
     if (!recently('opt' + zEdit)) { const cur = m.o.some(([v]) => v === Z.opt) ? Z.opt : m.od; box.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.o === cur)); }
   }
@@ -613,23 +636,23 @@ function renderMods(Z) {
         row.innerHTML = `<span>${d.l}</span><span class="optsel">${d.o.map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('')}</span>`;
         row.querySelectorAll('button').forEach((b) => b.onclick = (e) => {
           e.preventDefault();
-          op({ o: 'mod', z: zEdit, k: d.k, v: d.o.find(([x]) => String(x) === b.dataset.v)[0] });
+          op({ o: 'mod', ...T(), k: d.k, v: d.o.find(([x]) => String(x) === b.dataset.v)[0] });
           row.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
         });
       } else {
         row.innerHTML = `<span>${d.l}</span><input type="range" min="${d.min}" max="${d.max}" value="${d.d}"><b></b>`;
         const r = row.querySelector('input');
-        r.oninput = () => { touch('mod' + zEdit + d.k); row.querySelector('b').textContent = d.f(+r.value); op({ o: 'mod', z: zEdit, k: d.k, v: +r.value }, 'mod' + zEdit + d.k); };
-        r.ondblclick = () => op({ o: 'mod', z: zEdit, k: d.k, v: null });
+        r.oninput = () => { touch('mod' + zEdit + d.k); row.querySelector('b').textContent = d.f(+r.value); op({ o: 'mod', ...T(), k: d.k, v: +r.value }, 'mod' + zEdit + d.k); };
+        r.ondblclick = () => op({ o: 'mod', ...T(), k: d.k, v: null });
       }
       box.appendChild(row);
     }
     grid.appendChild(box);
   }
   const rec = $('modRecipes');
-  for (const [l, m] of RECIPES) { const b = el('button', '', l); b.onclick = (e) => { e.preventDefault(); op({ o: 'mods', z: zEdit, m, add: true }); }; rec.appendChild(b); }
-  const rnd = el('button', '', '🎲 Surprise'); rnd.onclick = (e) => { e.preventDefault(); op({ o: 'modsRnd', z: zEdit }); }; rec.appendChild(rnd);
-  const rs = el('button', 'reset', '↺ Cet effet'); rs.onclick = (e) => { e.preventDefault(); op({ o: 'mods', z: zEdit, m: {} }); }; rec.appendChild(rs);
+  for (const [l, m] of RECIPES) { const b = el('button', '', l); b.onclick = (e) => { e.preventDefault(); op({ o: 'mods', ...T(), m, add: true }); }; rec.appendChild(b); }
+  const rnd = el('button', '', '🎲 Surprise'); rnd.onclick = (e) => { e.preventDefault(); op({ o: 'modsRnd', ...T() }); }; rec.appendChild(rnd);
+  const rs = el('button', 'reset', '↺ Cet effet'); rs.onclick = (e) => { e.preventDefault(); op({ o: 'mods', ...T(), m: {} }); }; rec.appendChild(rs);
   const ra = el('button', 'resetall', '✕ Enlever tous les modificateurs');
   ra.onclick = (e) => { e.preventDefault(); if (confirm('Enlever les modificateurs de TOUS les effets, dans toutes les zones ?')) op({ o: 'modsNone' }); };
   rec.appendChild(ra);
@@ -667,9 +690,9 @@ function renderTiles(cur) {
     }
   }
   if (!recently('fx' + zEdit)) box.querySelectorAll('.tile').forEach((t) => t.classList.toggle('on', t.dataset.mode === cur));
-  box.querySelectorAll('.cat[data-cat="Tests"]').forEach((c) => c.classList.toggle('hide', zEdit !== 0));
+  box.querySelectorAll('.cat[data-cat="Tests"]').forEach((c) => c.classList.toggle('hide', useSel()));
 }
-function tileGo(b) { touch('fx' + zEdit); op({ o: 'fx', z: zEdit, id: b.dataset.mode }); $('tiles').querySelectorAll('.tile').forEach((t) => t.classList.toggle('on', t === b)); }
+function tileGo(b) { touch('fx' + zEdit); op({ o: 'fx', ...T(), id: b.dataset.mode }); $('tiles').querySelectorAll('.tile').forEach((t) => t.classList.toggle('on', t === b)); }
 
 // ------------------------------------------------------------------ ÉCOUTE 🎤 : réglages du PC (ordres « snd ») + micro de la tablette
 const SND_IDS = ['sndSrc', 'sndGain', 'sndRel', 'sndAgc', 'sndSync', 'sndAdv', 'bSlo', 'bShi', 'bBlo', 'bBhi', 'bMlo', 'bMhi', 'bHlo', 'bHhi'];
