@@ -72,7 +72,7 @@ $('pairGo').onclick = () => {
 $('bLight').onclick = () => lsSet('agr-mode-fixed', null); // sinon « toujours la complète » renverrait ici
 
 // ------------------------------------------------------------------ pont entre l'interface (iframe) et le PC
-let conn = null, peer = null, retryT = 0, files = null, ver = '', stopped = false;
+let conn = null, peer = null, retryT = 0, files = null, ver = '', stopped = false, shown = false, rxT = 0;
 // Identité de cette tablette pour le PC (validation / expulsion) : tirée une fois, gardée sur l'appareil
 let devId = lsGet('agr-dev-id');
 if (!/^[a-z0-9]{8,40}$/.test(devId || '')) {
@@ -86,7 +86,7 @@ const devName = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPo
 const BR = window.AGN_BRIDGE = {
   snap: null, stats: null, onMsg: null,
   send(o) { if (conn && conn.open) try { conn.send(o); } catch {} },
-  ready() { wait(''); pill('● PC relié' + (ver ? ' · v' + ver : ''), 'ok'); },
+  ready() { shown = true; clearTimeout(rxT); wait(''); pill('● PC relié' + (ver ? ' · v' + ver : ''), 'ok'); },
   // Remplace les fonctions « réseau » du PC : ici on n'émet rien, c'est le PC qui émet
   artnet: {
     nics: async () => [],
@@ -145,6 +145,17 @@ addEventListener('resize', () => setTimeout(fit, 60));
 $('bSize').onclick = () => { scaleMin = scaleMin > 1100 ? 1100 : 1366; lsSet('agr-full-w', scaleMin); fit(); };
 
 // ------------------------------------------------------------------ liaison
+/* Garde-fou : si la réception de l'interface cale (morceau perdu, PC trop ancien qui envoie des morceaux
+   trop gros pour PeerJS…), on le dit et on relance la liaison au lieu de laisser tourner le sablier. */
+function watch(c, ms) {
+  clearTimeout(rxT);
+  rxT = setTimeout(() => {
+    if (stopped || conn !== c) return;
+    pill('Réception interrompue — nouvel essai…', 'bad');
+    if (!shown) wait('Réception interrompue', 'Le PC n\'a pas tout envoyé. Nouvel essai automatique… Si ça se répète : mets à jour ArtNet Generator sur le PC (v2.5.2 ou plus).');
+    retry(1500);
+  }, ms);
+}
 function retry(ms) { clearTimeout(retryT); if (!stopped) retryT = setTimeout(connect, ms || 3000); }
 function connect() {
   if (!code) { $('pair').classList.add('on'); return; }
@@ -159,27 +170,27 @@ function connect() {
   p.on('open', () => {
     const c = p.connect('agn-full-' + code.toLowerCase(), { reliable: true, serialization: 'json' });
     conn = c;
-    c.on('open', () => { pill('● PC relié', 'ok'); c.send({ t: 'hello', id: devId, name: devName }); });
+    c.on('open', () => { pill('● PC relié', 'ok'); c.send({ t: 'hello', id: devId, name: devName }); watch(c, 15000); });
     const parts = {};
     c.on('data', (d) => {
       if (!d || typeof d !== 'object') return;
       if (d.t === 'big') {                                  // message découpé : on recolle les morceaux
         const P = parts[d.id] || (parts[d.id] = { n: d.n, got: 0, s: [] });
         if (P.s[d.i] === undefined) { P.s[d.i] = d.s; P.got++; }
-        if (P.got < P.n) { if (P.n > 4) wait('Réception de l\'interface… ' + Math.round(100 * P.got / P.n) + ' %', ''); return; }
+        if (P.got < P.n) { watch(c, 10000); if (P.n > 4 && !shown) wait('Réception de l\'interface… ' + Math.round(100 * P.got / P.n) + ' %', ''); return; }
         delete parts[d.id];
         try { d = JSON.parse(P.s.join('')); } catch { return; }
       }
-      if (d.t === 'wait') { pill('En attente du PC', 'bad'); wait('En attente de validation sur le PC…', 'Sur le PC, section Télécommande : clique « Accepter » en face de « ' + devName + ' ». Une seule fois pour cette tablette.'); return; }
+      if (d.t === 'wait') { clearTimeout(rxT); pill('En attente du PC', 'bad'); wait('En attente de validation sur le PC…', 'Sur le PC, section Télécommande : clique « Accepter » en face de « ' + devName + ' ». Une seule fois pour cette tablette.'); return; }
       if (d.t === 'denied' || d.t === 'kicked') {
-        stopped = true; clearTimeout(retryT);
+        stopped = true; clearTimeout(retryT); clearTimeout(rxT);
         pill(d.t === 'denied' ? 'Accès refusé' : 'Déconnectée par le PC', 'bad');
         $('app').srcdoc = ''; BR.snap = null;
         wait(d.t === 'denied' ? 'Accès refusé par le PC' : 'Tablette déconnectée par le PC', 'Recharge la page pour redemander l\'accès.');
         return;
       }
       if (d.t === 'files') { files = d.f; ver = d.ver || ''; }
-      else if (d.t === 'state') { if (files) build(d.snap); }
+      else if (d.t === 'state') { if (files) { build(d.snap); if (!shown) watch(c, 15000); } }
       else if (BR.onMsg) BR.onMsg(d);
     });
     c.on('close', () => { if (conn !== c) return; pill('Liaison perdue — nouvel essai…', 'bad'); retry(2500); });
