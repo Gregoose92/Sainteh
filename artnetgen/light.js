@@ -52,7 +52,7 @@ $('unpair').onclick = () => {
 // ------------------------------------------------------------------ état
 let ST = null;           // état reçu du PC
 let stAt = 0;            // date de l'état (ms)
-const CTL = { v: 1, master: 1, bo: false, mode: 'rainbow', color: '#ff0000', speed: 1, fade: 1, band: 'bass', mem: Array(MEM).fill(0), flash: [], fx: {}, send: null, zones: {} };
+const CTL = { v: 1, master: 1, bo: false, mode: 'rainbow', color: '#ff0000', speed: 1, fade: 1, band: 'bass', mem: Array(MEM).fill(0), memT: Array(MEM).fill(0), flash: [], fx: {}, send: null, zones: {} };
 let zEdit = 0; // zone réglée sur le téléphone (0 = Tous)
 const ZC = ['#888', '#ff5a4f', '#2ecc71', '#3aa0ff', '#f5c518'];
 const zcol = (z) => (z === -1 ? '#fff' : ((ST && ST.zc) || ZC)[z] || '#888');
@@ -209,7 +209,7 @@ function renderMems() {
     box.querySelectorAll('.mem').forEach((row) => {
       const k = +row.dataset.k, r = row.querySelector('input'), fl = row.querySelector('.flash');
       row.querySelector('.nm').textContent = list[k].n;
-      r.oninput = () => { touch('mem' + k); CTL.mem[k] = r.value / 100; row.querySelector('output').textContent = r.value; row.classList.toggle('live', r.value > 0); send(); };
+      r.oninput = () => { touch('mem' + k); CTL.memT[k] = Date.now(); CTL.mem[k] = r.value / 100; row.querySelector('output').textContent = r.value; row.classList.toggle('live', r.value > 0); send(); };
       const down = (e) => { e.preventDefault(); fl.classList.add('down'); if (!CTL.flash.includes(k)) CTL.flash.push(k); send(); };
       const up = () => { if (!fl.classList.contains('down')) return; fl.classList.remove('down'); CTL.flash = CTL.flash.filter((x) => x !== k); send(); };
       fl.addEventListener('pointerdown', down); fl.addEventListener('pointerup', up);
@@ -323,7 +323,7 @@ $('bandRow').addEventListener('click', (e) => { const b = e.target.closest('butt
 $('tiles').addEventListener('click', (e) => { const b = e.target.closest('.tl'); if (!b) return; zset('mode', b.dataset.m); renderLive(); });
 $('color').oninput = (e) => setLiveColor(e.target.value);
 buildSw('swLive', setLiveColor);
-$('memAll0').onclick = () => { for (let k = 0; k < MEM; k++) { CTL.mem[k] = 0; touch('mem' + k); } CTL.flash = []; renderMems(); send(); };
+$('memAll0').onclick = () => { for (let k = 0; k < MEM; k++) { CTL.mem[k] = 0; CTL.memT[k] = Date.now(); touch('mem' + k); } CTL.flash = []; $('mems').querySelectorAll('.mem').forEach((row) => { row.querySelector('input').value = 0; row.querySelector('output').textContent = 0; }); renderMems(); send(); };
 
 // Projecteurs : sélection + couleur / dimmer
 $('fx').addEventListener('click', (e) => {

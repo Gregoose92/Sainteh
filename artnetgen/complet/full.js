@@ -831,6 +831,8 @@ const goFromSlider = (v) => Math.round((v / 100) ** 2 * 100) / 10;
 const goToSlider = (t) => Math.round(Math.sqrt(Math.min(10, t) / 10) * 100);
 const rateTxt = (v) => '×' + Math.pow(2, v / 33.3333).toFixed(2);
 const memEls = [];
+// après GO / « à 0 », les faders reprennent tout de suite le niveau renvoyé par le PC (même juste après les avoir glissés)
+const freeLvl = () => { for (let j = 0; j < MEMN; j++) delete touched['lvl' + j]; };
 (function buildMems() {
   for (let k = 0; k < MEMN; k++) {
     const d = el('div', 'mem',
@@ -851,7 +853,7 @@ const memEls = [];
     const down = (e) => { e.preventDefault(); fl.classList.add('down'); op({ o: 'memFlash', k, on: true }); };
     const up = () => { if (!fl.classList.contains('down')) return; fl.classList.remove('down'); op({ o: 'memFlash', k, on: false }); };
     fl.addEventListener('pointerdown', down); fl.addEventListener('pointerup', up); fl.addEventListener('pointerleave', up); fl.addEventListener('pointercancel', up);
-    q('.go').onclick = () => op({ o: 'memGo', k });
+    q('.go').onclick = () => { freeLvl(); op({ o: 'memGo', k }); };
     const gt = q('.mgo input');
     gt.oninput = () => { touch('gt' + k); const t = goFromSlider(+gt.value); q('.mgo span').textContent = t ? t.toFixed(1) + ' s' : 'cut'; op({ o: 'memGoT', k, t }, 'gt' + k); };
     gt.ondblclick = () => { gt.value = goToSlider(2); gt.oninput(); };
@@ -865,7 +867,7 @@ const memEls = [];
     memEls.push(d);
   }
 })();
-$('memAll0').onclick = () => op({ o: 'memAll0' });
+$('memAll0').onclick = () => { freeLvl(); op({ o: 'memAll0' }); };
 function renderMem() {
   memEls.forEach((d, k) => {
     const m = F.mm[k] || {}, q = (s) => d.querySelector(s), has = !!m.h;
@@ -1010,6 +1012,7 @@ function renderSeq() {
 
 // ------------------------------------------------------------------ FADERS DMX (16 par page, comme le PC)
 const fadEls = [];
+const freeDmx = () => { for (let j = 0; j < 16; j++) delete touched['dmx' + j]; };   // même principe pour les faders DMX
 const fadU = () => Math.max(1, Math.min(64, +$('fadUni').value || 1));
 const fadP0 = () => (Math.max(1, Math.min(32, +$('page').value || 1)) - 1) * 16;
 (function buildFaders() {
@@ -1020,18 +1023,18 @@ const fadP0 = () => (Math.max(1, Math.min(32, +$('page').value || 1)) - 1) * 16;
       touch('dmx' + i); d.querySelector('.val').textContent = r.value; d.classList.add('own');
       op({ o: 'dmx', u: fadU(), ch: fadP0() + i + 1, v: +r.value }, 'dmx' + fadU() + '.' + (fadP0() + i));
     };
-    d.querySelector('.num').ondblclick = () => op({ o: 'dmxRel', u: fadU(), a: fadP0() + i + 1, b: fadP0() + i + 1 });
+    d.querySelector('.num').ondblclick = () => { freeDmx(); op({ o: 'dmxRel', u: fadU(), a: fadP0() + i + 1, b: fadP0() + i + 1 }); };
     $('faders').appendChild(d); fadEls.push(d);
   }
 })();
 const fadView = () => { op({ o: 'dmxView', u: fadU(), p: fadP0() / 16 + 1 }, 'dmxView'); if (F) renderFad(); };
 $('fadUni').addEventListener('input', fadView); $('page').addEventListener('input', fadView);
-$('p0').onclick = () => op({ o: 'dmxFill', u: fadU(), a: fadP0() + 1, b: fadP0() + 16, v: 0 });
-$('p255').onclick = () => op({ o: 'dmxFill', u: fadU(), a: fadP0() + 1, b: fadP0() + 16, v: 255 });
-$('u0').onclick = () => op({ o: 'dmxFill', u: fadU(), a: 1, b: 512, v: 0 });
-$('u255').onclick = () => op({ o: 'dmxFill', u: fadU(), a: 1, b: 512, v: 255 });
-$('relPage').onclick = () => op({ o: 'dmxRel', u: fadU(), a: fadP0() + 1, b: fadP0() + 16 });
-$('relAll').onclick = () => op({ o: 'dmxRelAll' });
+$('p0').onclick = () => { freeDmx(); op({ o: 'dmxFill', u: fadU(), a: fadP0() + 1, b: fadP0() + 16, v: 0 }); };
+$('p255').onclick = () => { freeDmx(); op({ o: 'dmxFill', u: fadU(), a: fadP0() + 1, b: fadP0() + 16, v: 255 }); };
+$('u0').onclick = () => { freeDmx(); op({ o: 'dmxFill', u: fadU(), a: 1, b: 512, v: 0 }); };
+$('u255').onclick = () => { freeDmx(); op({ o: 'dmxFill', u: fadU(), a: 1, b: 512, v: 255 }); };
+$('relPage').onclick = () => { freeDmx(); op({ o: 'dmxRel', u: fadU(), a: fadP0() + 1, b: fadP0() + 16 }); };
+$('relAll').onclick = () => { freeDmx(); op({ o: 'dmxRelAll' }); };
 function renderFad() {
   const D = F && F.dmx;
   if (D) $('fadUni').max = D.nu || 1;
