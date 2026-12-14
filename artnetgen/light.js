@@ -52,7 +52,7 @@ $('unpair').onclick = () => {
 // ------------------------------------------------------------------ état
 let ST = null;           // état reçu du PC
 let stAt = 0;            // date de l'état (ms)
-const CTL = { v: 1, master: 1, bo: false, mode: 'rainbow', color: '#ff0000', speed: 1, fade: 1, band: 'bass', mem: Array(MEM).fill(0), memT: Array(MEM).fill(0), flash: [], fx: {}, send: null, zones: {} };
+const CTL = { v: 1, master: 1, bo: false, mode: 'rainbow', color: '#ff0000', speed: 1, fade: 1, band: 'bass', mem: Array(MEM).fill(0), memT: Array(MEM).fill(0), goT: Array(MEM).fill(0), flash: [], fx: {}, send: null, zones: {} };
 let zEdit = 0; // zone réglée sur le téléphone (0 = Tous)
 const ZC = ['#888', '#ff5a4f', '#2ecc71', '#3aa0ff', '#f5c518'];
 const zcol = (z) => (z === -1 ? '#fff' : ((ST && ST.zc) || ZC)[z] || '#888');
@@ -205,11 +205,13 @@ function renderMems() {
   if (box.dataset.sig !== sig) {
     box.dataset.sig = sig;
     box.innerHTML = used.map((m) =>
-      `<div class="mem" data-k="${m.k}"><div class="nm"></div><input type="range" min="0" max="100" value="0"><output>0</output><button class="flash">FLASH</button></div>`).join('');
+      `<div class="mem" data-k="${m.k}"><div class="nm"></div><input type="range" min="0" max="100" value="0"><output>0</output><button class="mgo" title="Bascule en fondu sur cette mémoire">GO</button><button class="flash">FLASH</button></div>`).join('');
     box.querySelectorAll('.mem').forEach((row) => {
       const k = +row.dataset.k, r = row.querySelector('input'), fl = row.querySelector('.flash');
       row.querySelector('.nm').textContent = list[k].n;
       r.oninput = () => { touch('mem' + k); CTL.memT[k] = Date.now(); CTL.mem[k] = r.value / 100; row.querySelector('output').textContent = r.value; row.classList.toggle('live', r.value > 0); send(); };
+      // GO : comme sur le PC (cette mémoire à 100 %, les autres à 0, sur son temps) ; les faders suivent l'état du PC
+      row.querySelector('.mgo').onclick = () => { for (let j = 0; j < MEM; j++) delete touched['mem' + j]; CTL.goT[k] = Date.now(); send(); };
       const down = (e) => { e.preventDefault(); fl.classList.add('down'); if (!CTL.flash.includes(k)) CTL.flash.push(k); send(); };
       const up = () => { if (!fl.classList.contains('down')) return; fl.classList.remove('down'); CTL.flash = CTL.flash.filter((x) => x !== k); send(); };
       fl.addEventListener('pointerdown', down); fl.addEventListener('pointerup', up);
