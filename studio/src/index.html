@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Saint Teh Studio</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="icon.png">
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- ===== Barre du haut : plaque + transport ===== -->
+  <header class="top">
+    <div class="plate">
+      <h1>SAINT TEH <span>STUDIO</span></h1>
+      <p id="projName">Nouveau projet</p>
+    </div>
+
+    <div class="transport" role="group" aria-label="Transport">
+      <button class="btn ico" id="bHome" title="Retour au début (Origine)">⏮</button>
+      <button class="btn ico run" id="bPlay" aria-pressed="false" title="Lecture / Stop (Espace)">▶</button>
+      <button class="btn ico" id="bStop" title="Stop (Espace) — 2× : retour au début">■</button>
+      <button class="btn ico rec" id="bRec" aria-pressed="false" title="Enregistrer (R ou ²)">●</button>
+    </div>
+
+    <div class="lcds">
+      <div class="lcd" title="Position mesure.temps.double-croche"><span class="lbl">Position</span><b id="lcdPos">1.1.1</b></div>
+      <div class="lcd" title="Temps écoulé"><span class="lbl">Temps</span><b id="lcdTime">0:00.000</b></div>
+      <button class="lcd bpm" id="lcdBpm" title="Tempo — glisser haut/bas, double-clic pour saisir"><span class="lbl">BPM</span><b id="bpmVal">120.0</b></button>
+      <label class="lcd sig" title="Signature"><span class="lbl">Mesure</span>
+        <select id="selSig"><option>4/4</option><option>3/4</option><option>6/8</option><option>7/8</option><option>5/4</option></select></label>
+    </div>
+
+    <div class="tgls">
+      <button class="btn" id="bMetro" aria-pressed="false" title="Métronome (M)">Métro</button>
+      <button class="btn" id="bCount" aria-pressed="true" title="Décompte d'une mesure avant l'enregistrement">Décompte</button>
+      <button class="btn" id="bMon" aria-pressed="false" title="Retour micro : t'entendre dans le casque pendant l'enregistrement (attention au larsen sur enceintes)">Retour</button>
+      <button class="btn" id="bLoop" aria-pressed="false" title="Boucle (L) — régler la zone sur la bande au-dessus de la règle">Boucle</button>
+      <button class="btn" id="bEnd" aria-pressed="false" title="Fin du morceau (E) : place le marqueur ; la lecture repart au début quand elle l'atteint. Re-clic = retirer. Déplaçable sur la règle.">Fin ⚑</button>
+      <button class="btn" id="bFollow" aria-pressed="true" title="La vue suit la tête de lecture">Suivre</button>
+    </div>
+
+    <div class="tools">
+      <div class="seg" role="group" aria-label="Outil">
+        <button class="btn" id="tPtr" aria-pressed="true" title="Flèche : sélectionner, déplacer, rogner (V)">↖</button>
+        <button class="btn" id="tCut" aria-pressed="false" title="Ciseaux : couper un clip (C)">✂</button>
+      </div>
+      <label class="field" title="Aimantation de la grille (Alt pour l'ignorer)"><span class="lbl">Grille</span>
+        <select id="selSnap">
+          <option value="4">1 mesure</option><option value="2">1/2</option><option value="1" selected>1/4</option>
+          <option value="0.5">1/8</option><option value="0.25">1/16</option><option value="0">Libre</option>
+        </select></label>
+      <div class="seg">
+        <button class="btn" id="bUndo" title="Annuler (Ctrl+Z)">↶</button>
+        <button class="btn" id="bRedo" title="Rétablir (Ctrl+Y)">↷</button>
+      </div>
+    </div>
+
+    <div class="files">
+      <button class="btn" id="bNew" title="Nouveau projet">Nouveau</button>
+      <button class="btn" id="bOpen" title="Ouvrir un projet (Ctrl+O)">Ouvrir</button>
+      <button class="btn" id="bSave" title="Sauvegarder le projet (Ctrl+S)">Sauver</button>
+      <button class="btn primary" id="bExport" title="Exporter le mix en WAV">Export WAV</button>
+      <button class="btn ico" id="bSettings" title="Réglages audio">⚙</button>
+      <button class="btn ico" id="bTheme" title="Thème clair / sombre"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+    </div>
+  </header>
+
+  <!-- ===== Zone centrale : bibliothèque + arrangement ===== -->
+  <main class="mid">
+    <aside class="lib" id="lib">
+      <div class="libhead"><span class="lbl">Bibliothèque</span><div class="seg"><button class="btn sm" id="bImport" title="Importer des fichiers audio">+ Audio</button><button class="btn sm" id="bImpST" title="Importer depuis Le Saint Teh : export des pads (.json), une piste seule (.json) ou un fichier MIDI (.mid)">📱 Saint Teh</button><button class="btn sm" id="bSync" title="Relier au téléphone">☁ Téléphone</button></div></div>
+      <p class="hint">Glisse un son sur la timeline. Clic = écouter. Les boucles se calent sur le tempo.</p>
+      <div id="libList" class="liblist"></div>
+    </aside>
+
+    <section class="arr" id="arr">
+      <div class="heads" id="heads">
+        <div class="headtop">
+          <div class="seg"><button class="btn sm" id="bAddTrack" title="Ajouter une piste audio (Ctrl+T)">+ Piste</button><button class="btn sm" id="bAddBass" title="Nouvelle piste avec une bassline 303 vierge de 16 pas (B)">+ Basse</button><button class="btn sm" id="bAddSynth" title="Nouvelle piste avec un synthé vierge de 16 pas (Y)">+ Synthé</button><button class="btn sm" id="bAddDrum" title="Nouvelle piste avec une boîte à rythme kick de 16 pas (K)">+ Kick</button></div>
+          <div class="zoom">
+            <button class="btn sm" id="bZoomOut" title="Dézoomer (−)">−</button>
+            <button class="btn sm" id="bZoomFit" title="Tout voir">⤢</button>
+            <button class="btn sm" id="bZoomIn" title="Zoomer (+)">+</button>
+          </div>
+        </div>
+        <div class="headlist" id="headList"></div>
+      </div>
+      <div class="lane" id="lane">
+        <canvas id="cv"></canvas>
+        <div class="drophint" id="dropHint">Dépose tes sons ici</div>
+      </div>
+      <!-- piano roll de la basse (par-dessus l'arrangement ; l'éditeur en pas reste en bas) -->
+      <div class="prwin" id="prWin" hidden>
+        <div class="prhead">
+          <span class="prlogo">🎹 PIANO ROLL</span><span class="prtitle" id="prTitle"></span><span class="lbl" id="prInfo"></span>
+          <label class="field" title="Longueur d'une nouvelle note (un clic dans la grille)"><span class="lbl">Nouvelle note</span>
+            <select id="prLen"><option value="1" selected>1 pas (1/16)</option><option value="2">2 pas (1/8)</option><option value="4">4 pas (1 temps)</option><option value="8">8 pas (2 temps)</option><option value="16">16 pas (1 mesure)</option></select></label>
+          <div class="seg"><button class="btn" id="prAcc" title="Accent sur la note sélectionnée (A)">● Accent</button><button class="btn" id="prSld" title="Slide : la note glisse vers la suivante collée (S)">⌒ Slide</button><button class="btn" id="prDel" title="Effacer la note sélectionnée (Suppr)">Effacer</button></div>
+          <button class="btn" id="prFit" title="Voir tout le motif">⤢</button>
+ <button class="btn" data-live title="Jouer en direct avec le clavier AZERTY : Q→M = notes, Z E T Y U O P = dièses, W/X = octave, Maj = accent">⌨ Clavier live</button>
+          <button class="btn rec" data-liverec title="Enregistrer ce que tu joues au clavier (R ou ²)">● REC</button>
+          <span class="octv" data-liveoct></span>
+          <button class="btn primary" id="prPlay" title="Écouter la basse en boucle (lecture sur la zone du clip)">▶ Écouter en boucle</button>
+          <button class="btn" id="prClose" title="Fermer le piano roll (Échap) — l'éditeur en pas reste ouvert">✕</button>
+        </div>
+        <div class="prmain"><div class="prbody" id="prBody"><canvas id="prCv"></canvas></div><div class="spanel prside" id="prSide"></div></div>
+        <div class="prhint">Clic = note · glisser à droite en cliquant = plus longue · bord droit = changer la longueur · glisser une note = la déplacer · clic droit = effacer · Alt+clic = accent · ← → = pas par pas (Maj = de note en note) · ↑↓ = transposer (Maj = octave) · molette = monter/descendre · Ctrl+molette = zoom · clic molette = se déplacer · clavier à gauche = écouter</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== Mixeur ===== -->
+  <footer class="mixer" id="mixer">
+    <div class="mixbar"><span class="lbl" id="footTitle">Mixeur</span>
+      <button class="btn sm" id="bMixToggle" aria-pressed="true" title="Afficher / masquer le mixeur (X)">▾</button>
+      <button class="btn sm" id="bEdClose" title="Fermer l'éditeur et revenir au mixeur (Échap)">✕ Fermer l'éditeur</button>
+      <span class="status" id="status">Prêt.</span>
+    </div>
+    <div class="strips" id="strips"></div>
+    <div class="bassed" id="bassEd"></div>
+  </footer>
+</div>
+
+<!-- menu contextuel des clips -->
+<div class="ctx" id="ctxMenu" hidden></div>
+
+<!-- réglages audio -->
+<dialog id="dlgSettings" class="dlg">
+  <form method="dialog">
+    <h2>Réglages audio</h2>
+    <label class="frow"><span>Micro</span><select id="selMic"><option value="">Par défaut</option></select></label>
+    <label class="frow"><span>Compensation latence (ms)</span><input id="inLat" type="number" min="-500" max="500" step="1" value="0"></label>
+    <p class="hint">Si ta voix arrive en retard sur la grille, augmente cette valeur. L'estimation automatique est déjà incluse.</p>
+    <label class="frow"><span>Entrée en stéréo</span><input id="inStereo" type="checkbox"></label>
+    <label class="frow" title="Sans boucle ni marqueur FIN, la lecture revient au début dès qu'il n'y a plus de son"><span>Boucler à la fin du son</span><input id="inAutoLoop" type="checkbox"></label>
+    <p class="hint" id="audioInfo"></p>
+    <div class="actions"><button class="btn primary" value="ok">Fermer</button></div>
+  </form>
+</dialog>
+
+<!-- saisie BPM / renommage -->
+<dialog id="dlgPrompt" class="dlg">
+  <form method="dialog">
+    <h2 id="askTitle">—</h2>
+    <input id="prInput" type="text" autocomplete="off" spellcheck="false">
+    <p class="hint" id="prHint" hidden></p>
+    <div class="actions"><button class="btn" type="button" id="prCancel">Annuler</button><button class="btn primary" type="submit" value="ok" id="prOk">OK</button></div>
+  </form>
+</dialog>
+
+<input type="file" id="fileAudio" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aif,.aiff" multiple hidden>
+<input type="file" id="fileProj" accept=".ststudio,.json" hidden>
+<input type="file" id="fileST" accept=".json,application/json,.mid,.midi,audio/midi" hidden>
+
+<!-- import depuis Le Saint Teh -->
+<dialog id="dlgST" class="dlg dlgst">
+  <form method="dialog">
+    <h2>📱 Importer depuis Le Saint Teh</h2>
+    <p class="hint">Fichier : <b id="stFile"></b> — coche ce que tu veux récupérer (notes + son de ton téléphone).</p>
+    <label class="frow"><span>Nom du dossier (colonne de gauche)</span><input id="stName" type="text" autocomplete="off" spellcheck="false"></label>
+    <div class="stquick"><span class="lbl">Cocher :</span>
+      <button type="button" class="btn sm" id="stAll">Tout</button><button type="button" class="btn sm" id="stSong">Le morceau</button>
+      <button type="button" class="btn sm" id="stPads">Tous les pads</button><button type="button" class="btn sm" id="stNone">Rien</button>
+      <span class="hint" id="stCount"></span></div>
+    <div class="stlist" id="stList"></div>
+    <div class="actions">
+      <button class="btn" value="cancel">Annuler</button>
+      <button class="btn" type="button" id="stLib" title="Les ranger dans la bibliothèque pour les glisser où tu veux">Ranger dans la bibliothèque</button>
+      <button class="btn primary" type="button" id="stTL" title="Une piste par élément, à la tête de lecture">Poser sur la timeline</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="js/state.js"></script>
+<script src="js/journal.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/library.js"></script>
+<script src="js/timeline.js"></script>
+<script src="js/mixer.js"></script>
+<script src="js/bass-presets.js"></script>
+<script src="js/bass.js"></script>
+<script src="js/drums.js"></script>
+<script src="js/instruments.js"></script>
+<script src="js/pianoroll.js"></script>
+<script src="js/live.js"></script>
+<script src="js/voice.js"></script>
+<script src="js/sainteh.js"></script>
+<script src="js/recorder.js"></script>
+<script src="js/project.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
