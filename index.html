@@ -491,6 +491,13 @@ html.fsl,html.fsl body{overflow:hidden}
 .modecard span{font-size:13.5px;line-height:1.4;color:var(--ink-soft)}
 .modecard[aria-pressed="true"]{border-color:var(--c-m);box-shadow:inset 0 0 0 1px var(--c-m)}
 #mode-btn,#clr-all{font-size:12px;padding:5px 10px}
+/* « Mode PC » : Saint Teh Studio (studio/src) dans un cadre plein écran ; .rot = téléphone tenu droit ou rotation verrouillée, on couche l'écran nous-mêmes */
+#pcov{position:fixed;inset:0;z-index:9000;background:#0e0f10;color:#e8e8e3;--l:env(safe-area-inset-left,0px);--r:env(safe-area-inset-right,0px);--t:env(safe-area-inset-top,0px);--b:env(safe-area-inset-bottom,0px)}
+#pcov iframe{position:absolute;border:0;left:var(--l);top:var(--t);width:calc(100% - var(--l) - var(--r));height:calc(100% - var(--t) - var(--b)*.6)}
+#pcov.rot iframe{left:100%;top:var(--t);width:calc(100vh - var(--t) - var(--b));width:calc(100dvh - var(--t) - var(--b));height:100vw;transform-origin:0 0;transform:rotate(90deg)}
+#pcwait{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center;padding:24px}
+#pcwait p{margin:0;max-width:420px}
+html.pcon,html.pcon body{overflow:hidden}
 /* mode Découvrir : les instruments apparaissent un par un, avec un petit guide */
 .zone.dhide{display:none!important}
 .disc .machine{margin-bottom:230px} /* le guide et le ➕ ne cachent pas le bas de la page */
@@ -552,6 +559,7 @@ html.fsl,html.fsl body{overflow:hidden}
       <button class="btn" id="mode-btn" title="Changer de version (Rookie / Pro)">Pro</button>
       <button class="btn" id="clr-all" title="Vider toutes les pistes (basses, synthés, guitare, rythmes)">🗑 Tout effacer</button>
       <button class="btn" id="sync-btn" type="button" title="Synchroniser automatiquement avec Saint Teh Studio sur le PC">☁ PC</button>
+      <button class="btn" id="pc-btn" type="button" title="Saint Teh Studio sur ce téléphone (s'ouvre aussi en tournant l'iPhone à l'horizontale)">🖥 Mode PC</button>
       <button class="btn primary" id="upd-top" hidden>Mettre à jour</button>
       <span id="astate" class="lbl" role="status" data-ok>Audio en attente</span>
       <div class="bpmed" id="bpm-ed" hidden>
@@ -1299,6 +1307,7 @@ html.fsl,html.fsl body{overflow:hidden}
 </div>
 <div id="reqbar" role="status" hidden><span id="reqbar-t"></span><button class="btn" id="reqbar-ok" hidden>Accepter</button><button class="btn" id="reqbar-go">Répondre</button></div>
 
+<div id="pcov" role="dialog" aria-label="Mode PC" hidden><div id="pcwait"><p id="pcwait-t"></p><button class="btn" id="pcwait-x" type="button">← Revenir à l'appli</button></div></div>
 <script>
 (function(){
 "use strict";
@@ -3569,7 +3578,7 @@ document.addEventListener('keydown',function(e){
 /* Un appareil « hôte » produit tout le son ; les « invités » lui envoient leurs gestes et reçoivent son état.
    Liaison directe entre navigateurs (WebRTC, bibliothèque PeerJS). Le serveur public de PeerJS ne sert qu'à mettre
    les appareils en relation, et de relais quand la liaison directe est impossible. */
-var BUILD=99; /* numéro de version de l'appli : identique à celui de version.json */
+var BUILD=100; /* numéro de version de l'appli : identique à celui de version.json */
 var PROTO=7,PID='lesaintteh-v1-',ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',CODE_RE=/^[A-Z2-9]{5}$/;
 var PLOC={dtune:1,ddec:1,lvol:1,lstart:1,lrate:1}; /* potards qui reflètent la sélection locale : jamais synchronisés tels quels */
 var peer=null,conns=[],hconn=null,ncode='',lastRx=0,dialAt=0,lastS={},lastP={},syncT=0,gT=0,nfiles={},hostTries=0,wl=null;
@@ -4918,6 +4927,38 @@ $('sync-btn').onclick=function(){
     {t:'Fermer'}])};
 document.addEventListener('visibilitychange',function(){if(document.hidden&&CLOUD.code&&CLOUD.t)syncPush()}); /* on quitte l'appli : on envoie tout de suite ce qui attendait */
 syncUI();if(CLOUD.code)setTimeout(syncKick,1500);
+/* =====================================================================================================
+   MODE PC : l'interface de Saint Teh Studio (mêmes fichiers que le logiciel Windows, studio/src) sur le téléphone.
+   Ouverture : en tournant l'iPhone à l'horizontale, ou avec « 🖥 Mode PC » (marche aussi rotation verrouillée).
+   L'appli reste ouverte derrière ; elle donne à Studio les pads, le morceau et la voix en direct (telApi.phone).
+   ===================================================================================================== */
+var PCM={on:false,manual:false,fr:null,land:false,auto:true,t:0};
+try{PCM.auto=localStorage.getItem('lst-pcauto')!=='0'}catch(e){}
+function pcPhone(){try{return Math.min(screen.width,screen.height)<=500&&matchMedia('(pointer:coarse)').matches}catch(e){return false}}
+/* l'orientation de l'appareil, pas celle de la page : le clavier Android peut rendre la page plus large que haute */
+function pcLand(){var o=screen.orientation&&screen.orientation.type;if(o)return o.indexOf('landscape')===0;if(typeof window.orientation==='number')return Math.abs(window.orientation)===90;return innerWidth>innerHeight}
+function pcApi(){try{return PCM.fr&&PCM.fr.contentWindow&&PCM.fr.contentWindow.telApi}catch(e){return null}}
+function pcFit(){$('pcov').classList.toggle('rot',PCM.on&&pcPhone()&&!pcLand())}
+function pcReady(){var a=pcApi();if(!a||!PCM.on)return;$('pcwait').hidden=true;try{a.phone(syncPayload())}catch(e){}a.show(playing)}
+function pcOpen(manual){
+  if(PCM.on)return;if(NET.role!=='solo'){kmsg('Mode PC : quitte d\'abord la session à plusieurs');toast('Mode PC : quitte d\'abord la session à plusieurs.');return}
+  PCM.on=true;PCM.manual=!!manual;document.documentElement.classList.add('pcon');$('pcov').hidden=false;pcFit();
+  if(pcApi()){pcReady();return}
+  $('pcwait').hidden=false;$('pcwait-t').textContent='Ouverture du mode PC…';if(PCM.fr)PCM.fr.remove();
+  var f=PCM.fr=document.createElement('iframe');f.title='Mode PC';f.setAttribute('allow','microphone; autoplay; web-share; clipboard-write');
+  f.onload=function(){if(pcApi())pcReady();else $('pcwait-t').textContent='Le mode PC n\'a pas pu s\'ouvrir. La première fois, il faut Internet ; ensuite il marche hors ligne.'};
+  f.src='studio/src/index.html?tel=1';$('pcov').insertBefore(f,$('pcwait'))}
+function pcClose(){if(!PCM.on)return;PCM.on=false;var a=pcApi();try{if(a)a.hide()}catch(e){}$('pcov').hidden=true;document.documentElement.classList.remove('pcon');try{window.focus()}catch(e){}}
+/* on n'ouvre pas tout seul au milieu d'autre chose : clavier live plein écran, micro, saisie, tuto, session */
+function pcFree(){var f=document.activeElement;return NET.role==='solo'&&MODE!=='disc'&&!micOn&&$('modeov').hidden&&!document.querySelector('.livebox.fs')&&!(f&&/^(INPUT|TEXTAREA)$/.test(f.tagName)&&f.type!=='range')}
+function pcTurn(){clearTimeout(PCM.t);PCM.t=setTimeout(function(){var l=pcLand();
+  if(l!==PCM.land){PCM.land=l;if(l&&!PCM.on&&PCM.auto&&pcPhone()&&pcFree())pcOpen(false);else if(!l&&PCM.on&&!PCM.manual)pcClose()}
+  pcFit()},150)}
+PCM.land=pcLand();
+window.addEventListener('orientationchange',pcTurn);window.addEventListener('resize',pcTurn);
+try{screen.orientation.addEventListener('change',pcTurn)}catch(e){}
+$('pc-btn').onclick=function(){pcOpen(true)};$('pcwait-x').onclick=pcClose;
+window.lstPc={close:pcClose,stopApp:function(){if(playing)stop()},auto:function(){return PCM.auto},setAuto:function(v){PCM.auto=!!v;try{localStorage.setItem('lst-pcauto',v?'1':'0')}catch(e){}}};
 /* =====================================================================================================
    VOIX : on tape des mots, une voix de synthèse les chante (une note par mot) ou les parle.
    Synthèse par formants (Web Audio) : une source (onde ou souffle) passe dans 4 filtres qui imitent la bouche

@@ -4,7 +4,7 @@
    Haut : bande de boucle (12 px) + règle (24 px). Dessous : une voie par piste.
    x = temps × pxParTemps − scrollX      y = 36 + index × hauteurPiste − scrollY
    ============================================================ */
-const HEAD_H = 36, LOOP_H = 12, EDGE = 7, CLIP_BAR = 15;
+const HEAD_H = TEL ? 44 : 36, LOOP_H = TEL ? 20 : 12, EDGE = TEL ? 14 : 7, FADE_R = TEL ? 12 : 7, CLIP_BAR = 15;
 
 const TL = {
   cv: null, g: null, w: 0, h: 0, dpr: 1, C: {}, dirty: true,
@@ -188,7 +188,7 @@ const TL = {
 
     // invitation sous la dernière piste
     const yEnd = this.ty(S.tracks.length);
-    if (yEnd < H - 30) {
+    if (yEnd < H - 30 && !TEL) {
       g.fillStyle = C['--ink-soft']; g.globalAlpha = 0.5; g.font = '600 12px "Barlow Semi Condensed"';
       g.fillText('Dépose un son ici pour créer une piste', 12, yEnd + 24); g.globalAlpha = 1;
     }
@@ -354,9 +354,9 @@ const TL = {
     const h = this.clipAt(x, y); if (!h) return null;
     const { r, clip: c } = h;
     const fi = c.fadeIn * S.bpm / 60 * S.view.pxPerBeat, fo = c.fadeOut * S.bpm / 60 * S.view.pxPerBeat;
-    if (r.w > 30 && Math.abs(y - (r.y + CLIP_BAR)) < 7) {
-      if (Math.abs(x - (r.x + Math.max(4, fi))) < 7) return { ...h, zone: 'fadeIn' };
-      if (Math.abs(x - (r.x + r.w - Math.max(4, fo))) < 7) return { ...h, zone: 'fadeOut' };
+    if (r.w > 30 && Math.abs(y - (r.y + CLIP_BAR)) < FADE_R) {
+      if (Math.abs(x - (r.x + Math.max(4, fi))) < FADE_R) return { ...h, zone: 'fadeIn' };
+      if (Math.abs(x - (r.x + r.w - Math.max(4, fo))) < FADE_R) return { ...h, zone: 'fadeOut' };
     }
     const edge = Math.min(EDGE, r.w / 3);
     if (x - r.x < edge) return { ...h, zone: 'left' };

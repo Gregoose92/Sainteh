@@ -7,7 +7,7 @@
    Toute modification passe par Bus 'edit' → les deux éditeurs et le son se mettent à jour.
    ============================================================ */
 const PR_LO = -12, PR_HI = 35;                 // hauteurs n + 12·o, octaves −1 … +2 (Do1 … Si4)
-const PR_KEYW = 74, PR_RULER = 24, PR_LANE = 20;
+const PR_KEYW = TEL ? 54 : 74, PR_RULER = 24, PR_LANE = TEL ? 26 : 20, PR_GRIP = TEL ? 14 : 7;   // PR_GRIP : bord droit d'une note = sa longueur
 
 const PR = {
   open: false, cv: null, g: null, w: 0, h: 0, dpr: 1,
@@ -253,7 +253,7 @@ const PR = {
       this.sel = nt.s;
       if (e.altKey) { History.push(); this.put(c, nt.s, nt.l, nt.p, !nt.a, nt.sl); Bus.emit('edit'); return; }   // Alt+clic = accent
       const xr = this.sx(nt.s + nt.l);
-      this.drag = { kind: xr - p.x < 7 ? 'resize' : 'move', nt: { ...nt }, step0: step, p0: pitch, pushed: false };
+      this.drag = { kind: xr - p.x < PR_GRIP ? 'resize' : 'move', nt: { ...nt }, step0: step, p0: pitch, pushed: false };
       Bass.previewNote(c, St(1, ((nt.p % 12) + 12) % 12, Math.floor(nt.p / 12), nt.a));
       this.syncHead(); this.draw(); return;
     }
@@ -273,7 +273,7 @@ const PR = {
       if (p.x < PR_KEYW && p.y > PR_RULER && p.y < laneY) { cur = 'pointer'; hov = this.yp(p.y); }
       else if (p.y < PR_RULER) cur = 'text';
       else if (p.y >= laneY) cur = 'pointer';
-      else { const st = Math.floor(this.xs(p.x)), nt = st >= 0 && st < L ? this.noteAt(c, st, this.yp(p.y)) : null; if (nt) cur = this.sx(nt.s + nt.l) - p.x < 7 ? 'ew-resize' : 'grab'; }
+      else { const st = Math.floor(this.xs(p.x)), nt = st >= 0 && st < L ? this.noteAt(c, st, this.yp(p.y)) : null; if (nt) cur = this.sx(nt.s + nt.l) - p.x < PR_GRIP ? 'ew-resize' : 'grab'; }
       this.cv.style.cursor = cur;
       if (hov !== this.hover) { this.hover = hov; this.draw(); }
       return;

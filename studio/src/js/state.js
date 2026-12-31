@@ -26,6 +26,9 @@ const S = {
   name: 'Nouveau projet', dirty: false,
 };
 
+/* true = « mode PC » affiché sur un téléphone (voir js/tel.js) : zones tactiles plus grandes */
+const TEL = document.documentElement.classList.contains('tel');
+
 const TRACK_COLORS = ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6'];
 let _id = 1;
 const uid = (p) => p + (_id++).toString(36) + Math.random().toString(36).slice(2, 6);

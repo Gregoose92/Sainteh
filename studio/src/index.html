@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Saint Teh Studio</title>
+<script>/* « Mode PC » du téléphone : index.html?tel=1 (jamais dans le logiciel Windows, qui fournit studioHost) */
+if(!window.studioHost&&/[?&]tel\b/.test(location.search))document.documentElement.classList.add('tel')</script>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="tel.css">
 <link rel="icon" href="icon.png">
 </head>
 <body>
@@ -190,5 +193,6 @@
 <script src="js/recorder.js"></script>
 <script src="js/project.js"></script>
 <script src="js/main.js"></script>
+<script src="js/tel.js"></script>
 </body>
 </html>

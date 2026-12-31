@@ -52,6 +52,13 @@ tools/studio-release.sh publier Studio
   `match /sainteh/{id}` → get si id `^st_[A-Z0-9]{16}$` ; create/update si clés ⊂ {app, at, data}, app == 'le-saint-teh',
   at timestamp, data string < 1 Mo ; list/delete interdits.
 
+## Mode PC sur le téléphone (Studio au doigt)
+- `index.html` ouvre `studio/src/index.html?tel=1` dans un cadre plein écran (`#pcov`, code `PCM`/`pcOpen`) : rotation à l'horizontale, ou bouton « 🖥 Mode PC ».
+- Mêmes sources que le logiciel Windows. Tout l'ajout tactile est dans `studio/src/js/tel.js` + `studio/src/tel.css` (constante `TEL`, fausse sous Electron) :
+  onglets, gestes, projets dans IndexedDB `saint-teh-pc`, contenu de l'appli reçu en direct (`telApi.phone`).
+- Donc : modifier `studio/src` change AUSSI le téléphone dès le push sur `main` ; publier alors avec `tools/release.sh` (cache hors ligne).
+  Un nouveau fichier dans `studio/src` s'ajoute à la liste `PC` de `sw.js`.
+
 ## Repères dans index.html (téléphone)
 - Moteur : `tick()`/`pump()` (planification, 2,5 s d'avance écran verrouillé + horloge Worker), `step()`, `hit()` (batterie, kick 'bd').
 - Navigation : `body.nav` + `data-view` (home, b, y, g, l, c, w, d, m) ; tuiles `#ihub` ; barre `#vback` (Retour, Mute, Effacer, Copier/Coller, ⬇ Exporter).

@@ -1,0 +1,128 @@
+/* ============================================================
+   « MODE PC » SUR TÉLÉPHONE (paysage) — tout est sous html.tel : aucun effet dans le logiciel Windows.
+   La hauteur est rare (≈ 340 px) : onglets à gauche, une seule barre en haut, UNE vue à la fois en plein écran.
+   ┌────┬──────────── barre (transport, tempo, outils, ☰) ┐
+   │ 📱 ├─────────────────────────────────────────────────┤
+   │onglets│  vue : biblio · pistes · pas · piano · potards · mixeur
+   └────┴─────────────────────────────────────────────────┘
+   ============================================================ */
+html.tel,html.tel body{overscroll-behavior:none;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+html.tel body,html.tel body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html.tel input{-webkit-user-select:text;user-select:text}
+html.tel body{touch-action:manipulation}
+html.tel .app{display:grid;grid-template:"rail top" 44px "rail main" minmax(0,1fr) / 56px minmax(0,1fr);gap:4px;padding:3px}
+html.tel input,html.tel select{font-size:16px!important} /* en dessous de 16 px, l'iPhone zoome tout seul sur le champ */
+html.tel .btn:hover{border-color:var(--line)}
+html.tel .btn{min-height:36px}
+
+/* ---------- onglets ---------- */
+.telrail{display:none}
+html.tel .telrail{grid-area:rail;display:flex;flex-direction:column;gap:3px;min-height:0}
+.telrail button{flex:1 1 0;min-height:0;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink-soft);padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;font-weight:600;letter-spacing:.02em;line-height:1.15;cursor:pointer}
+.telrail button b{font-size:16px;font-weight:400;line-height:1.1}
+.telrail button[aria-pressed="true"]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.telrail .telexit{color:var(--led);border-color:var(--led)}
+
+/* ---------- barre du haut ---------- */
+html.tel .top{grid-area:top;flex-wrap:nowrap;gap:5px;padding:3px 5px;border-radius:7px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+html.tel .top::-webkit-scrollbar{display:none}
+html.tel .top>*{flex:none}
+html.tel .plate,html.tel .files,html.tel #bStop,html.tel #lcdTime,html.tel .lcds>.lcd:nth-child(2),html.tel .lcd.sig,html.tel #bMetro,html.tel #bCount,html.tel #bMon,html.tel #bFollow{display:none}
+html.tel .transport,html.tel .tgls,html.tel .tools,html.tel .lcds{gap:4px}
+html.tel .top .btn{min-width:38px;padding:4px 7px;font-size:15px;letter-spacing:0}
+html.tel .top .btn.run{min-width:50px}
+html.tel .lcd{min-width:62px;padding:2px 6px}
+html.tel .lcd b{font-size:18px}
+html.tel .lcd.bpm{touch-action:none}
+html.tel .top .field .lbl{display:none}
+html.tel .top select{max-width:88px;min-height:36px}
+html.tel .telmenu{margin-left:auto;position:sticky;right:0}
+
+/* ---------- les vues occupent la même place ; les cachées gardent leur taille (canvas) ---------- */
+html.tel .mid{grid-area:main;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+html.tel .mid>*{grid-area:1/1}
+html.tel .mixer{grid-area:main;padding:5px;border-radius:7px}
+html.tel .lib,html.tel .arr,html.tel .mixer{visibility:hidden}
+html.tel[data-tv="lib"] .lib,html.tel[data-tv="arr"] .arr,html.tel[data-tv="pr"] .arr,html.tel[data-tv="ed"] .mixer,html.tel[data-tv="son"] .mixer,html.tel[data-tv="mix"] .mixer{visibility:visible}
+html.tel .mixbar{display:none}
+
+/* ---------- bibliothèque : colonnes, ＋ pour poser ---------- */
+html.tel .lib{border-radius:7px;padding:5px}
+html.tel .lib .hint,html.tel #bSync{display:none}
+html.tel .liblist{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:4px;align-content:start;-webkit-overflow-scrolling:touch}
+html.tel .libcat,html.tel .libfolder{grid-column:1/-1}
+html.tel .libfolder{padding:8px;margin-top:4px}
+html.tel .libfolder .fx{opacity:.8;font-size:16px;padding:4px 10px}
+html.tel .libitem,html.tel .libitem.st{margin:0;padding:0 0 0 8px;min-height:40px;font-size:14px}
+html.tel .libitem>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.teladd{flex:none;align-self:stretch;width:44px;border:0;border-left:1px solid var(--line);background:transparent;font-size:20px;color:var(--c3);cursor:pointer;padding:0}
+
+/* ---------- pistes ---------- */
+html.tel .arr{grid-template-columns:118px minmax(0,1fr);border-radius:7px}
+html.tel .headtop{height:44px;gap:3px;padding:0 3px}
+html.tel .headtop>.seg,html.tel #bZoomIn,html.tel #bZoomOut{display:none}
+html.tel .headtop .btn{padding:3px 7px;min-height:36px}
+html.tel .headlist,html.tel .lane,html.tel #cv,html.tel #prCv,html.tel .hslider{touch-action:none}
+html.tel .thead .tb{padding:2px 4px;gap:3px}
+html.tel .thead .r1{flex-wrap:wrap;gap:1px 3px}
+html.tel .thead .tname{flex:1 0 100%;font-size:12px;line-height:15px}
+html.tel .thead .tbtn.x,html.tel .thead .knob,html.tel .thead .vu-h{display:none}
+html.tel .thead .tbtn{flex:1;height:21px}
+html.tel .hslider{height:13px}
+html.tel .drophint{display:none}
+.telempty{position:absolute;inset:44px 0 0 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;align-content:center;justify-content:center;padding:10px;pointer-events:none}
+.telempty>*{pointer-events:auto}
+.telempty p{flex:1 0 100%;text-align:center;margin:0;color:var(--ink-soft)}
+.telsel{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);display:flex;gap:4px;padding:4px;border-radius:9px;background:var(--panel);border:1px solid var(--line);box-shadow:0 4px 16px #0008;max-width:calc(100% - 8px)}
+.telsel .btn{min-width:42px;font-size:15px;padding:4px 8px;letter-spacing:0}
+
+/* ---------- éditeur en pas ---------- */
+html.tel .strips{height:100%;padding:0}
+html.tel[data-tv="mix"] .mixer .strips{display:flex}
+html.tel[data-tv="mix"] .mixer .bassed{display:none}
+html.tel .mixer.editing .bassed{height:100%;padding:0;gap:5px}
+html.tel .bedtop,html.tel .bedbot{flex:none;flex-wrap:nowrap;align-items:center;overflow-x:auto;scrollbar-width:none;gap:5px}
+html.tel .bedtop::-webkit-scrollbar,html.tel .bedbot::-webkit-scrollbar{display:none}
+html.tel .bedtop>*,html.tel .bedbot>*{flex:none}
+html.tel .bedtop .field{flex-direction:row;align-items:center;gap:4px}
+html.tel .bedname{min-width:0;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+html.tel #bPR,html.tel .bedbot .hint,html.tel [data-liveoct]{display:none}
+html.tel .bedmid{flex:1;min-height:0}
+html.tel .bsteps{max-height:none;grid-template-columns:repeat(16,minmax(0,1fr));grid-auto-rows:minmax(42px,1fr);align-content:stretch;padding:4px;touch-action:pan-y}
+html.tel .bstep{height:auto;min-height:42px}
+html.tel .bkeys{order:-1;flex:1 0 100%}
+html.tel .bedbot{flex-wrap:wrap}
+html.tel .bkey,html.tel .bkey.black{flex:1;width:auto;height:50px;font-size:12px;touch-action:none}
+html.tel .bkey.black{height:42px}
+html.tel .bpanel{display:none}
+html.tel[data-tv="son"] .bpanel{display:flex;width:100%;max-height:none;overflow-y:auto}
+html.tel[data-tv="son"] .bsteps,html.tel[data-tv="son"] .bedbot{display:none}
+html.tel .bpanel .sknobs{grid-template-columns:repeat(auto-fill,minmax(66px,1fr))!important}
+html.tel .bpanel .knob{width:40px;height:40px}
+html.tel .bpanel .knob::after{height:13px;transform-origin:50% 17px}
+
+/* ---------- piano roll ---------- */
+html.tel .prwin{border-radius:7px}
+html.tel .prhead{flex-wrap:nowrap;align-items:center;overflow-x:auto;gap:5px;padding:4px 6px;scrollbar-width:none}
+html.tel .prhead::-webkit-scrollbar{display:none}
+html.tel .prhead>*{flex:none}
+html.tel .prlogo,html.tel .prhead .lbl,html.tel .prhead [data-live],html.tel .prhead [data-liverec],html.tel #prClose,html.tel .prhint,html.tel .prside{display:none}
+
+/* ---------- mixeur ---------- */
+html.tel .strip{width:80px;gap:4px}
+html.tel .strip.master{position:sticky;right:0}
+html.tel .fader{width:34px}
+html.tel .strip .tbtn{width:23px;height:26px}
+
+/* ---------- menus, dialogues, messages ---------- */
+html.tel .ctx{max-width:calc(100vw - 12px);max-height:calc(100vh - 12px);overflow-y:auto;border-radius:9px}
+html.tel .ctx.wide{columns:3;column-gap:4px}
+html.tel .ctx button{padding:9px 10px;font-size:14px;break-inside:avoid}
+html.tel .ctx kbd,html.tel .ctx.wide hr{display:none}
+html.tel .dlg{min-width:0;width:min(560px,calc(100vw - 20px));max-width:none;max-height:calc(100vh - 12px);overflow-y:auto;padding:10px 14px;margin-top:6px}
+html.tel .dlg h2{margin-bottom:6px}
+html.tel .dlg .actions{margin-top:8px;flex-wrap:wrap}
+html.tel .telproj{display:flex;align-items:center;gap:8px;margin:4px 0}
+html.tel .telproj .btn:first-child{flex:1;text-align:left;text-transform:none;overflow:hidden;text-overflow:ellipsis}
+html.tel .status{position:fixed;z-index:60;left:50%;top:50px;transform:translateX(-50%);margin:0;max-width:86vw;padding:5px 12px;border-radius:14px;background:var(--well);color:var(--well-ink);border:1px solid var(--line);pointer-events:none;font-size:12.5px}
+html.tel .status.off{display:none}
