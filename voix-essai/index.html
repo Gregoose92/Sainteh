@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Voix naturelle · essai</title>
+<style>
+:root{--page:#dfe1df;--panel:#c8cccd;--ink:#1b1e20;--soft:#4a5054;--line:#9aa0a3;--led:#d8321e;--btn:#eceeed;--well:#1a1d1f;--well-ink:#d9ddd8}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:16px/1.4 "Barlow Semi Condensed",system-ui,sans-serif;touch-action:manipulation;-webkit-text-size-adjust:100%}
+main{max-width:640px;margin:auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom))}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:0 0 10px}p{margin:0 0 10px}.s{color:var(--soft);font-size:14px}
+section{background:var(--panel);border-radius:10px;padding:14px;margin:14px 0}
+button,select,textarea{font:inherit;color:inherit;background:var(--btn);border:1px solid var(--line);border-radius:7px;min-height:44px;padding:8px 14px}
+textarea{width:100%;padding:10px;resize:vertical}button[aria-pressed=true]{background:var(--well);color:var(--well-ink)}
+button.go{background:var(--led);border-color:var(--led);color:#fff;font-weight:600}button:disabled{opacity:.45}
+:focus-visible{outline:3px solid #0b63c9;outline-offset:2px}
+.r{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
+#words{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:8px;margin-bottom:10px}
+.w{background:var(--btn);border-radius:7px;padding:8px}.w b{display:block;overflow:hidden;text-overflow:ellipsis}.w div{display:flex;gap:4px;margin-top:4px}.w select{flex:1;min-width:0;padding:4px}
+progress{width:100%;accent-color:var(--led)}input[type=range]{flex:1;min-width:120px;height:44px;accent-color:var(--led)}
+pre{background:var(--well);color:var(--well-ink);border-radius:7px;padding:10px;margin:0 0 10px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Voix naturelle : page d'essai</h1>
+<p class="s">Séparée du Saint Teh : rien ici ne modifie l'appli ni tes morceaux.</p>
+<section><h2>1. Le pack</h2>
+<p class="s" id="st" role="status">Vérification…</p><progress id="pg" max="1" value="0" aria-label="Téléchargement" hidden></progress>
+<div class="r"><button class="go" id="dl">Télécharger le pack</button><button id="del" hidden>Supprimer le pack</button></div></section>
+<section><h2>2. La phrase</h2>
+<div class="r"><textarea id="txt" rows="2" maxlength="400" aria-label="Paroles">on danse toute la nuit sous les néons</textarea></div>
+<div class="r"><button id="mine" hidden>Reprendre ma phrase VOIX</button><button id="v0" aria-pressed="true">Femme</button><button id="v1" aria-pressed="false">Homme</button></div>
+<div id="words"></div>
+<label class="r">Tempo <input type="range" id="bpm" min="70" max="170" value="120"><span id="bpmv">120</span></label>
+<label class="r">Vibrato <input type="range" id="vib" min="0" max="100" value="35"></label>
+<label class="r">Hauteur <select id="oct"><option value="-12">1 octave plus bas</option><option value="0" selected>Comme écrit</option><option value="12">1 octave plus haut</option></select></label></section>
+<section><h2>3. Écouter</h2>
+<div class="r"><button class="go" id="sing" disabled>Chanter</button><button id="talk" disabled>Parler</button><button id="beat" aria-pressed="true">Avec un kick</button><button id="stop">Stop</button></div>
+<pre id="rep">Les mesures s'afficheront ici.</pre><button id="copy">Copier les mesures</button></section>
+</main>
+<script type="module">
+const $=i=>document.getElementById(i),N=['Do','Do#','Ré','Ré#','Mi','Fa','Fa#','Sol','Sol#','La','La#','Si'],name=m=>N[m%12]+(Math.floor(m/12)-2); /* mêmes noms que l'appli */
+let W=new Worker('worker.js',{type:'module'}),words=[],voice=0,kick=true,ctx,live=[],req=0,busy=false,ready=false,info='';
+const TUNE=[60,63,65,67,65,63,62,60];
+function parse(){const old=words;words=($('txt').value.match(/\S+/g)||[]).slice(0,32).map((w,i)=>({w,n:old[i]?old[i].n:TUNE[i%8],len:old[i]?old[i].len:(w.length>3?4:2)}));draw()}
+function draw(){const g=$('words');g.textContent='';words.forEach(w=>{const c=document.createElement('div'),b=document.createElement('b'),r=document.createElement('div'),n=document.createElement('select'),l=document.createElement('select');c.className='w';b.textContent=w.w;
+  for(let m=36;m<=84;m++)n.add(new Option(name(m),m));for(let k=1;k<=16;k++)l.add(new Option(k+' pas',k));n.value=w.n;l.value=w.len;n.ariaLabel='Note de '+w.w;l.ariaLabel='Durée de '+w.w;n.onchange=()=>w.n=+n.value;l.onchange=()=>w.len=+l.value;r.append(n,l);c.append(b,r);g.append(c)})}
+let pt;$('txt').oninput=()=>{clearTimeout(pt);pt=setTimeout(parse,250)};parse();
+try{const j=JSON.parse(localStorage.getItem('lst-vox')||'null');if(j&&Array.isArray(j.words)&&j.words.length){$('mine').hidden=false;$('mine').onclick=()=>{words=j.words.slice(0,32).map(w=>({w:String(w.w||'').slice(0,30),n:Math.max(36,Math.min(84,w.n|0||60)),len:Math.max(1,Math.min(16,w.len|0||2))})).filter(w=>w.w);$('txt').value=words.map(w=>w.w).join(' ');draw()}}}catch(e){}
+[0,1].forEach(v=>$('v'+v).onclick=()=>{voice=v;[0,1].forEach(k=>$('v'+k).ariaPressed=String(k===v))});
+$('beat').onclick=()=>{kick=!kick;$('beat').ariaPressed=String(kick)};$('bpm').oninput=()=>$('bpmv').textContent=$('bpm').value;
+const st=t=>$('st').textContent=t,ui=()=>{$('sing').disabled=$('talk').disabled=!ready||busy};
+$('dl').onclick=()=>{$('dl').disabled=true;$('pg').hidden=false;$('pg').removeAttribute('value');st('Chargement…');try{navigator.storage.persist()}catch(e){}W.postMessage({type:'load'})};
+$('del').onclick=()=>W.postMessage({type:'del'});
+function audio(){if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();try{navigator.audioSession.type='playback'}catch(e){}ctx.resume()}
+function stop(){live.forEach(s=>{try{s.stop()}catch(e){}});live=[]}$('stop').onclick=()=>{stop();req++;busy=false;ui()};
+function ask(type){parse();if(!words.length){$('rep').textContent='Tape d\'abord des mots.';return}audio();stop();busy=true;ui();$('rep').textContent='Calcul…';const o=+$('oct').value;
+  W.postMessage({type,id:++req,words:words.map(w=>({...w,n:w.n+o})),voice,step:60/$('bpm').value/4})}
+$('sing').onclick=()=>ask('sing');$('talk').onclick=()=>ask('speak');
+function play(d){const t0=ctx.currentTime+.35,out=ctx.createGain();out.connect(ctx.destination);
+  for(const o of d.out){if(!o.x.length)continue;const b=ctx.createBuffer(1,o.x.length,24000);b.copyToChannel(o.x,0);const s=ctx.createBufferSource();s.buffer=b;s.connect(out);const t=t0+o.at;
+    if(!d.spoken&&+$('vib').value){const l=ctx.createOscillator(),g=ctx.createGain();l.frequency.value=5.3;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime($('vib').value/100*.022,t+Math.min(.4,b.duration*.7));l.connect(g);g.connect(s.playbackRate);l.start(t);l.stop(t+b.duration+.1);live.push(l)}
+    s.start(t);live.push(s)}
+  if(kick&&!d.spoken)for(let t=0;t<d.dur-.01;t+=60/$('bpm').value){const o=ctx.createOscillator(),g=ctx.createGain(),a=t0+t;o.frequency.setValueAtTime(150,a);o.frequency.exponentialRampToValueAtTime(48,a+.09);g.gain.setValueAtTime(.5,a);g.gain.exponentialRampToValueAtTime(.001,a+.22);o.connect(g);g.connect(ctx.destination);o.start(a);o.stop(a+.24);live.push(o)}}
+W.onerror=e=>{st('Le moteur n\'a pas démarré : '+(e.message||'erreur inconnue'));$('dl').disabled=false};
+W.onmessage=({data:d})=>{
+  if(d.type==='has'){st(d.yes?'Le pack est déjà sur cet appareil.':'Le pack comprend la voix (environ 18 Mo) et son moteur (quelques Mo, plus gros une fois décompressé). À télécharger de préférence en Wi-Fi, une seule fois.');$('dl').textContent=d.yes?'Charger le pack':'Télécharger le pack';$('del').hidden=!d.yes}
+  else if(d.type==='dl')st('Téléchargement : '+(d.bytes/1e6).toFixed(1)+' Mo reçus');
+  else if(d.type==='start')st('Démarrage du moteur…');
+  else if(d.type==='warn')info+=d.text+'\n';
+  else if(d.type==='ready'){ready=true;$('pg').hidden=true;$('dl').hidden=true;$('del').hidden=false;ui();info+='Pack : '+d.mb.toFixed(1)+' Mo sur l\'appareil (voix '+d.modelMb.toFixed(1)+')\nLecture ou téléchargement : '+(d.dl/1000).toFixed(1)+' s · démarrage : '+(d.init/1000).toFixed(1)+' s\n';st('Prêt.');$('rep').textContent=info}
+  else if(d.type==='word'){if(d.id===req)$('rep').textContent='Calcul… mot '+d.i+' sur '+d.n}
+  else if(d.type==='sung'){if(d.id!==req)return;busy=false;ui();play(d);const r=d.ms/1000/d.dur;
+    $('rep').textContent=info+(d.spoken?'Parlé':'Chanté')+' : '+(d.ms/1000).toFixed(2)+' s de calcul pour '+d.dur.toFixed(1)+' s de voix ('+(r<1?'plus rapide que':'plus lent que')+' le temps réel)\n'+(d.spoken?'':d.out.map(o=>o.w+' ['+o.ipa+'] écart de note : '+(o.cents===null?'non mesuré':o.cents+' centièmes de demi-ton')).join('\n'))}
+  else if(d.type==='deleted'){location.reload()}
+  else if(d.type==='error'){busy=false;ui();$('pg').hidden=true;$('dl').disabled=false;(ready?t=>$('rep').textContent=t:st)('Erreur : '+d.text)}
+};
+$('copy').onclick=()=>navigator.clipboard.writeText(navigator.userAgent+'\n'+$('rep').textContent).then(()=>{$('copy').textContent='Copié'}).catch(()=>{$('copy').textContent='Copie refusée'});
+W.postMessage({type:'has'});
+</script></body></html>
