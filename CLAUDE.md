@@ -66,6 +66,7 @@ tools/studio-release.sh publier Studio
 - Sauvegarde : `songObj()` → localStorage `acidline16` ; pads `lst-pads` ; voix `lst-vox` ; synchro `lst-sync`.
 - Instruments : basses (3 voix, `VK.b`, potards dont Pompe/Souffle = sidechain `bPumpAt`), synthés (`VK.y`), guitare, looper, congas,
   VOIX (`VX`, `vxWord`, synthèse par formants, règles de prononciation `vxG2P`), batterie (variations A–D, 64 pas).
-- Visualiseur du son (`VIS`, `visDraw`) dans les potards de la basse et du synthé : onde + spectre de la voix affichée. Greg ne veut pas d'éditeur de courbe (essayé en v98, retiré).
+- Visuel du son (`WED`, `wedPut`, `wedKnob`, `WK` = potards liés) : courbes fixes Onde / Filtre / Volume / LFO, modifiables au doigt ou aux potards, collées en haut des réglages.
+  Forme dessinée = texte `~x,y,k;…` rangé dans `wave` / `Y.wave` ou collé à `lfoT` (`cut~…`) ; lire la cible avec `lfT()`, valider avec `oneW()` / `oneL()`. Studio ne connaît pas ces formes.
 - Loop « 1/2/3/5/10 PAS » : démarre uniquement sur un pas avec kick (`KLOG`).
 - Exports : banque complète (pads + morceau + voix) ; une piste seule en `.mid` ou `.json` (`trkNotes`, `midiFile`).

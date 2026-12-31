@@ -1,7 +1,7 @@
 /* Le Saint Teh : mode hors ligne.
    Les fichiers de l'appli sont demandés au réseau à chaque fois, en revalidant (sans se fier au cache du
    navigateur), pour que tous les appareils aient la même version ; la copie locale ne sert que hors ligne. */
-const V='lst-100';
+const V='lst-101';
 const SHELL=['./','index.html','manifest.webmanifest','peerjs.min.js','qrcode.js','icon-180.png','icon-192.png','icon-512.png'];
 /* « Mode PC » (Studio sur le téléphone) : gardé aussi pour le hors ligne, mais un fichier manquant ne bloque pas l'installation */
 const PC=['index.html','style.css','tel.css','icon.png','package.json',...['400','500','600','700'].map(n=>`fonts/barlow-${n}.woff2`),'fonts/michroma.woff2','fonts/stm.woff2',
